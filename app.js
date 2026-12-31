@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AI 사장님 레이더 v3 (AI Local Signal) — app.js
+   AI 사장님 레이더 v4 (AI Local Signal) — app.js
    정적 프리렌더(scripts/build_pages.py)된 DOM 위에서 상호작용만 이어받는다.
    - 진단기 계산, 퀴즈, 업종/지역/탭 전환, 체크리스트 저장, 복사/인쇄
    - 데이터: data/snapshot.json (정적) + #diagProfiles (빌드 시 삽입 JSON)
@@ -15,6 +15,7 @@
   var LS_PREF = 'radar_pref_v2';
   var LS_DIAG = 'radar_diag_v2';
   var LS_DIAG_HIST = 'radar_diag_hist_v1';
+  var LS_EXEC = 'radar_exec_v1';
 
   var snap = null;
   var profiles = {};
@@ -28,6 +29,8 @@
   if (!diagStore || typeof diagStore !== 'object' || Array.isArray(diagStore)) diagStore = {};
   var diagHist = loadJSON(LS_DIAG_HIST, {});
   if (!diagHist || typeof diagHist !== 'object' || Array.isArray(diagHist)) diagHist = {};
+  var execStore = loadJSON(LS_EXEC, {});
+  if (!execStore || typeof execStore !== 'object' || Array.isArray(execStore)) execStore = {};
 
   function loadJSON(key, fallback) {
     try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
@@ -157,6 +160,94 @@
     }).join('');
   }
 
+  function execStateFor(profile) {
+    var st = execStore[profile.key];
+    return (st && typeof st === 'object' && !Array.isArray(st)) ? st : {};
+  }
+  /* 진단기 결과 카드 안: 실행 체크리스트(진행률 %) + 바로 복사 템플릿 + 공식 실행 링크 */
+  function diagExecHtml(profile, res) {
+    var st = execStateFor(profile);
+    var items = res.missed || [];
+    var prog = '', lst = '';
+    if (items.length) {
+      var done = items.filter(function (qq) { return !!st[qq.id]; }).length;
+      var pct = Math.round(done / items.length * 100);
+      prog = '<div class="exec-progress"><span class="bar"><i data-exec-bar style="width:' + pct + '%"></i></span>' +
+        '<span><b data-exec-pct>' + pct + '%</b> 완료 · <span data-exec-done>' + done + '</span>/<span data-exec-total>' + items.length + '</span></span></div>';
+      lst = '<ul class="exec-list" data-exec-list>' + items.map(function (qq) {
+        var on = !!st[qq.id];
+        return '<li class="exec-item' + (on ? ' done' : '') + '" data-exec-item="' + escapeHtml(qq.id) + '">' +
+          '<label class="exec-label"><input type="checkbox" class="exec-check" data-exec="' + escapeHtml(qq.id) + '"' + (on ? ' checked' : '') +
+          ' aria-label="' + escapeHtml(qq.text + ' 완료 체크') + '"><span><b>' + escapeHtml(qq.text) + '</b><small>' + escapeHtml(qq.todo) + '</small></span></label></li>';
+      }).join('') + '</ul>';
+    } else {
+      lst = '<p class="exec-all-done">6문항 모두 ‘예’예요 — 준비는 끝났습니다. 아래 템플릿으로 실제 글을 발행해 보세요.</p>';
+    }
+    return '<div class="diag-exec" id="diagExec"><h3>오늘 바로 실행 — 체크리스트 &amp; 복사 템플릿</h3>' +
+      '<p class="exec-lead">체크하면 진행률이 오르고 이 브라우저에 저장됩니다. 버튼을 누르면 업종·지역이 자동으로 바뀐 문장이 클립보드에 복사됩니다.</p>' +
+      prog + lst +
+      '<div class="tpl-btns" aria-label="바로 복사용 실전 템플릿">' +
+      '<button type="button" class="btn btn-line btn-sm" data-copy-tpl="blog">블로그 제목 3개 복사</button>' +
+      '<button type="button" class="btn btn-line btn-sm" data-copy-tpl="smartplace">스마트플레이스 소개글 복사</button>' +
+      '<button type="button" class="btn btn-line btn-sm" data-copy-tpl="faq">FAQ 5개 복사</button></div>' +
+      '<div class="exec-links" aria-label="공식 실행 바로가기">' +
+      '<a href="https://smartplace.naver.com/" target="_blank" rel="noopener noreferrer">네이버 스마트플레이스 <span aria-hidden="true">↗</span></a>' +
+      '<a href="https://blog.naver.com/" target="_blank" rel="noopener noreferrer">네이버 블로그 <span aria-hidden="true">↗</span></a>' +
+      '<a href="https://section.blog.naver.com/" target="_blank" rel="noopener noreferrer">네이버 블로그 글쓰기 <span aria-hidden="true">↗</span></a>' +
+      '</div></div>';
+  }
+  function updateExecProgress() {
+    var box = $('#diagExec');
+    if (!box) return;
+    var checks = $$('.exec-check', box);
+    if (!checks.length) return;
+    var done = checks.filter(function (c) { return c.checked; }).length;
+    var pct = Math.round(done / checks.length * 100);
+    $$('[data-exec-done]', box).forEach(function (e) { e.textContent = String(done); });
+    $$('[data-exec-total]', box).forEach(function (e) { e.textContent = String(checks.length); });
+    $$('[data-exec-pct]', box).forEach(function (e) { e.textContent = pct + '%'; });
+    $$('[data-exec-bar]', box).forEach(function (e) { e.style.width = pct + '%'; });
+  }
+  function onExecChange(cb) {
+    var profile = curDiagProfile();
+    if (!profile) return;
+    var id = cb.getAttribute('data-exec');
+    var st = execStateFor(profile);
+    if (cb.checked) st[id] = true; else delete st[id];
+    execStore[profile.key] = st;
+    saveJSON(LS_EXEC, execStore);
+    var item = cb.closest('.exec-item');
+    if (item) item.classList.toggle('done', cb.checked);
+    updateExecProgress();
+    if (cb.checked) {
+      var checks = $$('#diagExec .exec-check');
+      var done = checks.filter(function (c) { return c.checked; }).length;
+      if (checks.length && done === checks.length) toast('체크리스트 ' + done + '/' + checks.length + ' 완료 — 아래 템플릿을 복사해 바로 실행해 보세요!');
+    }
+  }
+  var TPL_NAMES = { blog: '블로그 제목 3개', smartplace: '스마트플레이스 소개글', faq: 'FAQ 5개' };
+  var TPL_KEYS = { blog: 'blogTitles', smartplace: 'smartplace', faq: 'faq' };
+  function copyTemplate(btn) {
+    var kind = btn.getAttribute('data-copy-tpl');
+    var profile = null;
+    if (btn.closest('.diag-exec')) {
+      profile = curDiagProfile();
+    } else {
+      var catAttr = btn.getAttribute('data-tpl-cat');
+      if (catAttr) profile = profiles[catAttr + '|national'] || profiles[catAttr + '|jeju'] || null;
+      if (!profile) {
+        var block = btn.closest('.cat-block');
+        var cat = block && block.getAttribute('data-cat');
+        profile = cat && (profiles[cat + '|national'] || profiles[cat + '|jeju']);
+      }
+    }
+    var tpl = profile && profile.templates ? profile.templates : null;
+    var text = tpl ? tpl[TPL_KEYS[kind]] : '';
+    if (!text) { toast('템플릿을 찾지 못했어요.'); return; }
+    copyText(text).then(function (ok) {
+      toast(ok ? '‘' + (TPL_NAMES[kind] || '템플릿') + '’을 복사했어요. 바로 붙여넣어 보세요.' : '복사하지 못했어요.');
+    });
+  }
   function diagResultHtml(profile, answers, isSample) {
     var res = diagCalc(profile, answers);
     var scoreTxt = res.score === null ? '—' : String(res.score);
@@ -173,6 +264,7 @@
       '<p class="ds-grade" id="diagGrade">' + escapeHtml(res.grade) + '</p>' +
       '<p class="ds-meta" id="diagMeta">' + escapeHtml(profile.catLabel) + ' · ' + escapeHtml(profile.regionLabel) + ' · ' + res.answered + '/6문항 응답</p>' +
       '<h3>놓치고 있는 핵심 가중치 TOP 3</h3><ol class="ds-missed" id="diagMissed">' + missed + '</ol>' +
+      diagExecHtml(profile, res) +
       '<p class="ds-source">' + profile.sourceLine + '</p>';
   }
 
@@ -535,9 +627,11 @@
     var checks = $$('.rx-check', panel);
     if (!checks.length) return;
     var done = checks.filter(function (c) { return c.checked; }).length;
+    var pct = Math.round(done / checks.length * 100);
     $$('[data-rx-done]', panel).forEach(function (e) { e.textContent = String(done); });
     $$('[data-rx-total]', panel).forEach(function (e) { e.textContent = String(checks.length); });
-    $$('[data-rx-bar]', panel).forEach(function (e) { e.style.width = Math.round(done / checks.length * 100) + '%'; });
+    $$('[data-rx-pct]', panel).forEach(function (e) { e.textContent = pct + '%'; });
+    $$('[data-rx-bar]', panel).forEach(function (e) { e.style.width = pct + '%'; });
   }
 
   function applyChecks() {
@@ -656,6 +750,8 @@
 
       var copyRx = t.closest('button[data-copy-rx]');
       if (copyRx) { copyPrescription(copyRx); return; }
+      var tplBtn = t.closest('[data-copy-tpl]');
+      if (tplBtn) { copyTemplate(tplBtn); return; }
 
       var exp = t.closest('button[data-expand]');
       if (exp) {
@@ -691,6 +787,7 @@
         return;
       }
       if (t.classList && t.classList.contains('rx-check')) onCheckChange(t);
+      else if (t.classList && t.classList.contains('exec-check')) onExecChange(t);
     });
 
     document.addEventListener('keydown', function (ev) {

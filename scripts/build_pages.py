@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-AI 사장님 레이더 v3 — 정적 프리렌더(SSR-style) 빌드 스크립트
+AI 사장님 레이더 v4 — 정적 프리렌더(SSR-style) 빌드 스크립트
 ================================================================
 `data/snapshot.json` 을 읽어 JS 없이도(curl 만으로도) 모든 GenRank 데이터가
 그대로 읽히는 정적 HTML 을 만든다.
@@ -12,6 +12,8 @@ AI 사장님 레이더 v3 — 정적 프리렌더(SSR-style) 빌드 스크립트
   cafe/ korean/ hair/ dental/ gym/
   studycafe/ pet/ nail/ index.html   업종별 SEO 랜딩 페이지 (고유 title·description·canonical·OG·JSON-LD)
   jeju/index.html                    제주 전용 SEO 페이지
+  brand/<slug>/index.html            핵심 브랜드별 SEO 페이지 8개 (AI별 언급률 비교 + GenRank 원문 딥링크)
+  q/<slug>/index.html                핵심 질문별 SEO 페이지 8개 (AI 6곳 실제 답변 + 꼽은 곳 비교)
   sitemap.xml · robots.txt
 
 JS(app.js)는 프리렌더된 DOM 위에서 상호작용(진단 계산, 퀴즈, 업종/지역/탭 전환,
@@ -46,6 +48,38 @@ CAT_PAGES = [
     ("nail", "services-beauty-nails"),
 ]
 PAGE_OF = {key: slug for slug, key in CAT_PAGES}
+
+# v4: 핵심 브랜드 개별 SEO 페이지 8개 — (URL 슬러그, 업종 key, snapshot.json의 브랜드명)
+BRAND_PAGES = [
+    ("compose-coffee", "places-cafes", "컴포즈커피"),
+    ("coffee-temple", "places-cafes", "커피 템플"),
+    ("jaksim", "places-study-cafes", "Jaksim Study Cafe"),
+    ("spoany", "services-fitness-gyms", "스포애니"),
+    ("juno-hair", "services-beauty-hair", "준오헤어"),
+    ("hansot-dosirak", "places-dining-korean", "한솥도시락"),
+    ("posh-nail", "services-beauty-nails", "포쉬네일"),
+    ("seoul-national-dental", "services-health-dental", "서울대학교치과병원"),
+]
+BRAND_SLUG_BY_NAME = {name: slug for slug, _key, name in BRAND_PAGES}
+BRAND_PAGES_BY_CAT = {}
+for _slug, _key, _name in BRAND_PAGES:
+    BRAND_PAGES_BY_CAT.setdefault(_key, []).append((_slug, _name))
+
+# v4: 핵심 질문 개별 SEO 페이지 8개 — (URL 슬러그, 업종 key, GenRank 질문 slug)
+QUESTION_PAGES = [
+    ("cafe-jeju", "places-cafes", "places-cafes--jeju"),
+    ("cafes-best-general", "places-cafes", "cafes-best-general"),
+    ("study-cafes-best-general", "places-study-cafes", "study-cafes-best-general"),
+    ("korean-dining-gukbap", "places-dining-korean", "korean-dining-gukbap"),
+    ("beauty-hair-best-barber-shop", "services-beauty-hair", "beauty-hair-best-barber-shop"),
+    ("health-dental-best-wisdom-tooth", "services-health-dental", "health-dental-best-wisdom-tooth"),
+    ("fitness-gyms-best-female-only", "services-fitness-gyms", "fitness-gyms-best-female-only"),
+    ("beauty-nails-best-nail-art", "services-beauty-nails", "beauty-nails-best-nail-art"),
+]
+Q_SLUG_BY_GR = {(key, gr_slug): slug for slug, key, gr_slug in QUESTION_PAGES}
+Q_PAGES_BY_CAT = {}
+for _slug, _key, _gr in QUESTION_PAGES:
+    Q_PAGES_BY_CAT.setdefault(_key, []).append((_slug, _gr))
 
 TYPE_KO = {
     "portal": "포털·블로그", "social": "SNS·영상", "community": "커뮤니티", "directory": "디렉터리·지도",
@@ -185,6 +219,35 @@ def is_jeju_cat(c) -> bool:
     return has_regional(c)
 
 
+def brand_slug_for(name: str):
+    return BRAND_SLUG_BY_NAME.get(str(name or ""))
+
+
+def qpage_slug_for(cat_key: str, gr_slug: str):
+    return Q_SLUG_BY_GR.get((cat_key, gr_slug))
+
+
+def brand_href(depth: int, name: str) -> str:
+    slug = brand_slug_for(name)
+    return rel(depth, f"brand/{slug}/") if slug else ""
+
+
+def brand_name_html(name: str, depth: int, cls: str = "") -> str:
+    """브랜드명이 개별 페이지 대상이면 내부 링크로, 아니면 그대로 텍스트로 돌려준다."""
+    href = brand_href(depth, name)
+    if not href:
+        return esc(name)
+    c_attr = f' class="{esc(cls)}"' if cls else ""
+    return f'<a{c_attr} href="{href}">{esc(name)}</a>'
+
+
+def board_name_html(name: str, depth: int) -> str:
+    href = brand_href(depth, name)
+    if href:
+        return f'<a class="b-name b-link" href="{href}">{esc(name)}</a>'
+    return f'<span class="b-name">{esc(name)}</span>'
+
+
 # =====================================================================
 # inline SVG line icons (이모지 대신)
 # =====================================================================
@@ -273,7 +336,7 @@ def header_html(depth: int) -> str:
         </svg>
         <span class="brand-text">
           <strong>AI 사장님 레이더</strong>
-          <span>AI LOCAL SIGNAL · v3</span>
+          <span>AI LOCAL SIGNAL · v4</span>
         </span>
       </a>
       <div class="head-right">
@@ -306,7 +369,7 @@ def footer_html(depth: int) -> str:
     return f"""  <footer class="site-foot">
     <div class="wrap foot-grid">
       <div>
-        <div class="foot-brand">AI 사장님 레이더 <span>AI Local Signal v3</span></div>
+        <div class="foot-brand">AI 사장님 레이더 <span>AI Local Signal v4</span></div>
         <p>동네 사장님이 “왜 AI는 우리 가게 대신 경쟁사만 추천할까?”를 데이터로 확인하고, 오늘 바로 할 일을 찾도록 만든 정적 웹 프로토타입입니다. GenRank.com 개발 트랙 공모전 출품작(참가번호 1167).</p>
       </div>
       <div>
@@ -325,7 +388,7 @@ def footer_html(depth: int) -> str:
       </div>
     </div>
     <div class="wrap foot-base">
-      <span>© 2026 AI 사장님 레이더 · Prototype v3 · <a href="{home}">홈</a></span>
+      <span>© 2026 AI 사장님 레이더 · Prototype v4 · <a href="{home}">홈</a></span>
       <span>Source: GenRank.com · Data collected {esc(collected)} · 방법론 v{esc(snap['methodology_version'])}</span>
     </div>
   </footer>"""
@@ -376,7 +439,7 @@ def quiz_share_base(c, region: str) -> str:
     return "\n".join(lines)
 
 
-def quiz_html(c, region: str) -> str:
+def quiz_html(c, region: str, depth: int = 0) -> str:
     qd = quiz_data(c, region)
     key = f"{c['key']}|{region}"
     order = seeded_shuffle(qd["options"], f"{key}|{snap['week_start']}|0")
@@ -474,7 +537,7 @@ def quiz_html(c, region: str) -> str:
                      'GenRank 원문 <span aria-hidden="true">↗</span></a>')
         rows = "".join(
             f'<div class="board-row{" top" if i == 0 else ""}"><span class="b-rank">{i + 1}</span>'
-            f'<div class="b-main"><span class="b-name">{esc(l["name"])}</span>{board_raw}</div>'
+            f'<div class="b-main">{board_name_html(l["name"], depth)}{board_raw}</div>'
             f'<span class="b-val">{l["mentions"]}/{l["trials"]}회 · {l["rate"]}%</span>'
             f'<div class="b-bar"><i style="width:{max(6, round(l["mentions"] / max_m * 100))}%"></i></div></div>'
             for i, l in enumerate(L)
@@ -492,7 +555,7 @@ def quiz_html(c, region: str) -> str:
         max_s = top[0]["score"] or 1
         rows = "".join(
             f'<div class="board-row{" top" if i == 0 else ""}"><span class="b-rank">{t["rank"]}</span>'
-            f'<div class="b-main"><span class="b-name">{esc(t["name"])}</span>{delta_chip(t.get("delta"), t.get("previous_rank"))}'
+            f'<div class="b-main">{board_name_html(t["name"], depth)}{delta_chip(t.get("delta"), t.get("previous_rank"))}'
             f'<a class="board-raw" href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer">'
             'GenRank 원문 <span aria-hidden="true">↗</span></a></div>'
             f'<span class="b-val">{esc(one(t["score"]))}점</span>'
@@ -594,7 +657,7 @@ def surface_leaders(c, mm) -> list:
     return out
 
 
-def matrix_html(c, region: str) -> str:
+def matrix_html(c, region: str, depth: int = 0) -> str:
     mm = matrix_model(c, region)
     max_pct = 0
     for r in mm["rows"]:
@@ -678,9 +741,10 @@ def matrix_html(c, region: str) -> str:
                 f'<td class="cell{" is-zero" if p <= 0 else ""}"{style_attr} title="{esc(x["alias"] + ": " + str(x["trials"]) + "회 중 " + str(x["mentions"]) + "회 언급")}">'
                 f'<b>{f"{round(p)}%" if p > 0 else "0%"}</b><small>{x["mentions"]}/{x["trials"]}</small></td>'
             )
+        rh_name = brand_name_html(r["name"], depth, "rh-name rh-link")
         body_rows.append(
             f'<tr><th class="rowh" scope="row"><div class="rh"><span class="rh-rank">{rank_html}</span>'
-            f'<div class="rh-body"><span class="rh-name">{esc(r["name"])}</span>{extra}{raw_link}</div></div></th>'
+            f'<div class="rh-body"><span class="rh-name-wrap">{rh_name}</span>{extra}{raw_link}</div></div></th>'
             + "".join(cells_html) + '</tr>'
         )
     table_body = '<tbody>' + "".join(body_rows) + '</tbody>'
@@ -895,7 +959,95 @@ def answer_card_html(a, regional=False) -> str:
     )
 
 
-def report_html(c, interactive: bool = False) -> str:
+OFFICIAL_LINKS = [
+    ("https://smartplace.naver.com/", "네이버 스마트플레이스"),
+    ("https://blog.naver.com/", "네이버 블로그"),
+    ("https://section.blog.naver.com/", "네이버 블로그 글쓰기"),
+]
+
+
+def exec_links_html() -> str:
+    links = "".join(
+        f'<a href="{esc(href)}" target="_blank" rel="noopener noreferrer">{esc(label)} <span aria-hidden="true">↗</span></a>'
+        for href, label in OFFICIAL_LINKS
+    )
+    return f'<div class="exec-links" aria-label="공식 실행 바로가기">{links}</div>'
+
+
+def tpl_buttons_html(cat_key: str = "", dark: bool = False) -> str:
+    cat_attr = f' data-tpl-cat="{esc(cat_key)}"' if cat_key else ""
+    cls = "btn btn-line btn-sm"
+    return (
+        '<div class="tpl-btns" aria-label="바로 복사용 실전 템플릿">'
+        f'<button type="button" class="{cls}" data-copy-tpl="blog"{cat_attr}>블로그 제목 3개 복사</button>'
+        f'<button type="button" class="{cls}" data-copy-tpl="smartplace"{cat_attr}>스마트플레이스 소개글 복사</button>'
+        f'<button type="button" class="{cls}" data-copy-tpl="faq"{cat_attr}>FAQ 5개 복사</button>'
+        '</div>'
+    )
+
+
+def rx_tools_html(c) -> str:
+    """처방전 카드 바로 아래: 업종·지역 자동 치환 템플릿 복사 버튼 + 공식 실행 링크."""
+    return (
+        '<div class="rx-tools" id="rxTools-' + esc(c["key"]) + '">'
+        '<div class="rx-tools-head"><strong>오늘 바로 이어서 실행하기</strong>'
+        '<small>업종·지역이 자동으로 바뀌어 복사됩니다. [ ] 부분만 우리 가게 정보로 바꿔 붙여넣으세요.</small></div>'
+        + tpl_buttons_html(c["key"]) + exec_links_html()
+        + '</div>'
+    )
+
+
+def make_templates(c, use_jeju: bool, feat_text: str) -> dict:
+    """진단기·처방전의 ‘바로 복사’ 버튼이 복사할 실전 템플릿(업종·지역 자동 치환)."""
+    region = "제주" if use_jeju else "우리 동네"
+    label = c["label"]
+    top1 = c["rankings"]["top"][0]
+    if use_jeju and has_regional(c):
+        jl = c["regional"]["leaders"][0]
+        rival = f"제주 1위 {jl['name']} (언급률 {jl['rate']}%)"
+    else:
+        rival = f"전국 1위 {top1['name']} ({one(top1['score'])}점)"
+    hint = "" if use_jeju else "\n(‘우리 동네’는 실제 동네 이름(예: 조천읍)으로 바꿔 쓰세요)"
+    blog_titles = "\n".join([
+        f"1. {region} {label} 추천 — {top1['name']} 말고 현지인이 다시 찾는 우리 가게",
+        f"2. {region} {label} 가격·주차·영업시간 총정리 (방문 전 체크리스트)",
+        f"3. ‘{feat_text}’ — {region} {label} 고를 때 꼭 보는 기준 5가지",
+    ]) + hint
+    smartplace = (
+        f"[{label} · {region}] [상호를 입력하세요]\n\n"
+        f"{region}에서 {label}{josa(label, '을')} 찾으신다면 [동네 이름]의 [상호]{josa('[상호]', '를')} 추천합니다. "
+        "[대표 메뉴·서비스]로 [한 줄 강점]을 드리는 곳입니다.\n\n"
+        f"- 주소: {region} [도로명 주소]\n"
+        "- 영업시간: [매일 00:00~00:00 · 브레이크타임 없음]\n"
+        "- 주차: [가게 앞 00대 / 인근 공영주차장]\n"
+        "- 예약: [전화 / 네이버 예약 / 카카오톡 채널]\n"
+        "- 대표 메뉴: [메뉴명 00,000원 · 시그니처 00,000원]\n\n"
+        f"AI에게 ‘{feat_text}’라고 물었을 때 답이 되도록 상호·주소·메뉴·가격·영업시간을 글로 또렷하게 적었습니다."
+        + hint
+    )
+    faq = (
+        f"Q1. {region} {label} 어디가 좋을까요?\n"
+        "A1. [동네 이름]의 [상호]입니다. [대표 메뉴·서비스]와 위치·주차·영업시간을 아래에 정리했습니다.\n\n"
+        f"Q2. {feat_text}\n"
+        f"A2. [상호]{josa('[상호]', '는')} {region} [동네 이름]에서 [강점]을 제공합니다. 가격은 [00,000원], 예약은 [방법]으로 할 수 있습니다.\n\n"
+        "Q3. 주차와 영업시간은 어떻게 되나요?\n"
+        "A3. [매일 00:00~00:00] 영업하며, 주차는 [가능/불가]입니다. 브레이크타임은 [없음/00:00~00:00]입니다.\n\n"
+        "Q4. 예약 없이 방문해도 되나요?\n"
+        "A4. [예약 불필요 / 전화 예약 권장]입니다. 평균 대기 시간은 [00분] 정도입니다.\n\n"
+        "Q5. 대표 메뉴와 가격은 얼마인가요?\n"
+        "A5. [대표 메뉴] [00,000원], [두 번째 메뉴] [00,000원]입니다."
+        + hint
+    )
+    return {
+        "regionWord": region,
+        "rival": rival,
+        "blogTitles": blog_titles,
+        "smartplace": smartplace,
+        "faq": faq,
+    }
+
+
+def report_html(c, interactive: bool = False, depth: int = 0) -> str:
     cit = c["citations"]
     answers = cit.get("answers") or []
     doms = cit.get("domains") or []
@@ -969,8 +1121,9 @@ def report_html(c, interactive: bool = False) -> str:
         '<div class="sub-rule"><div class="rx-head" style="width:100%">'
         f'<h3 class="h3">사장님 처방전 — 이번 주 데이터로 뽑은 {len(rx)}가지</h3>'
         '<div class="rx-progress"><span class="bar"><i data-rx-bar style="width:0%"></i></span>'
-        f'<span><b data-rx-done>0</b>/<span data-rx-total>{len(rx)}</span> 완료</span>{copy_btn}</div></div></div>'
+        f'<span><b data-rx-pct>0%</b> · <b data-rx-done>0</b>/<span data-rx-total>{len(rx)}</span> 완료</span>{copy_btn}</div></div></div>'
         '<div class="rx-list">' + "".join(rx_rows) + '</div>'
+        + (rx_tools_html(c) if interactive else "")
     )
 
     feat = c.get("feature")
@@ -996,20 +1149,35 @@ def report_html(c, interactive: bool = False) -> str:
             '<div class="ans-grid reg">' + "".join(answer_card_html(a, regional=True) for a in reg["answers"]) + '</div>'
             f'<p class="footnote">제주 지역 질문은 GenRank 지역 인덱스의 셀(모델별 4주 언급)을 집계했습니다. 제주에서 가장 많이 언급된 가게는 '
             f'<b>{esc(reg["leaders"][0]["name"])}</b> ({reg["leaders"][0]["mentions"]}/{reg["leaders"][0]["trials"]}회 · {reg["leaders"][0]["rate"]}%) — '
-            + gr_link(gr_cat_region_url(c), f'GenRank.com 제주 {c["name"]} 지역 결과 원문') + '</p></div>'
+            + gr_link(gr_cat_region_url(c), f'GenRank.com 제주 {c["name"]} 지역 결과 원문')
+            + (f' · 질문 전용 리포트: <a href="{rel(depth, "q/" + qp + "/")}">「{esc(reg["text"])}」 질문별 페이지 →</a>'
+               if (qp := qpage_slug_for(c["key"], reg["slug"])) else '')
+            + '</p></div>'
         )
 
     q_list = c["questions"]["list"] or []
+    q_items = []
+    for x in q_list:
+        qp = qpage_slug_for(c["key"], x["slug"])
+        if qp:
+            q_items.append(
+                f'<li><a class="qlink-main" href="{rel(depth, "q/" + qp + "/")}">'
+                f'<strong>「{esc(x["text"])}」</strong>'
+                f'<span>질문 전용 리포트 (AI 6곳 답변·꼽은 곳 비교) · GenRank 질문 점수 {x.get("score", 0)}</span></a>'
+                f'<a class="row-raw qlink-raw" href="{esc(gr_question_url(x["slug"]))}" target="_blank" rel="noopener noreferrer" '
+                f'title="GenRank.com 질문 원문">GenRank 원문 <span aria-hidden="true">↗</span></a></li>'
+            )
+        else:
+            q_items.append(
+                f'<li><a href="{esc(gr_question_url(x["slug"]))}" target="_blank" rel="noopener noreferrer">'
+                f'<strong>「{esc(x["text"])}」</strong>'
+                f'<span>GenRank 질문 점수 {x.get("score", 0)} · 원문 /q/{esc(x["slug"])} <i aria-hidden="true">↗</i></span></a></li>'
+            )
     q_block = (
         '<div class="sub-rule"><h3 class="h3">손님이 AI에 실제로 묻는 질문</h3>'
         f'<small>이 업종에만 {c["category_questions"]}개 · 지역 질문 {c["category_regional_questions"]}개 측정 · '
         + gr_link(gr_cat_url(c), f'GenRank.com ‘{c["name"]}’ 질문 전체') + '</small></div>'
-        '<ul class="qlinks">' + "".join(
-            f'<li><a href="{esc(gr_question_url(x["slug"]))}" target="_blank" rel="noopener noreferrer">'
-            f'<strong>「{esc(x["text"])}」</strong>'
-            f'<span>GenRank 질문 점수 {x.get("score", 0)} · 원문 /q/{esc(x["slug"])} <i aria-hidden="true">↗</i></span></a></li>'
-            for x in q_list
-        ) + '</ul>'
+        '<ul class="qlinks">' + "".join(q_items) + '</ul>'
     )
 
     foot = (
@@ -1173,6 +1341,7 @@ def diag_profile(c, region: str) -> dict:
                        + gr_link(gr_cat_url(c), "업종 원문")),
         "questions": qs,
         "sample": sample_answers(qs),
+        "templates": make_templates(c, use_jeju, feat_text),
     }
 
 
@@ -1254,6 +1423,35 @@ def diag_sample_badge(score) -> str:
             f'예시 상태로 미리 계산됨 · 클릭해서 내 가게로 바꾸기 <em>({score_txt}/100점)</em></div>')
 
 
+def diag_exec_html(profile: dict, answers: dict | None = None) -> str:
+    """진단기 결과 카드 안: 실행 체크리스트(진행률 %) + 바로 복사 템플릿 + 공식 실행 링크."""
+    res = diag_result_html(profile, answers)
+    items = res["top3"]
+    if items:
+        rows = "".join(
+            f'<li class="exec-item" data-exec-item="{esc(qq["id"])}"><label class="exec-label">'
+            f'<input type="checkbox" class="exec-check" data-exec="{esc(qq["id"])}" '
+            f'aria-label="{esc(qq["text"] + " 완료 체크")}">'
+            f'<span><b>{esc(qq["text"])}</b><small>{esc(qq["todo"])}</small></span></label></li>'
+            for qq in items
+        )
+        prog = (
+            '<div class="exec-progress"><span class="bar"><i data-exec-bar style="width:0%"></i></span>'
+            f'<span><b data-exec-pct>0%</b> 완료 · <span data-exec-done>0</span>/<span data-exec-total>{len(items)}</span></span></div>'
+        )
+        lst = f'<ul class="exec-list" data-exec-list>{rows}</ul>'
+    else:
+        prog = ""
+        lst = '<p class="exec-all-done">6문항 모두 ‘예’예요 — 준비는 끝났습니다. 아래 템플릿으로 실제 글을 발행해 보세요.</p>'
+    return (
+        '<div class="diag-exec" id="diagExec">'
+        '<h3>오늘 바로 실행 — 체크리스트 &amp; 복사 템플릿</h3>'
+        '<p class="exec-lead">체크하면 진행률이 오르고 이 브라우저에 저장됩니다. 버튼을 누르면 업종·지역이 자동으로 바뀐 문장이 클립보드에 복사됩니다.</p>'
+        + prog + lst + tpl_buttons_html() + exec_links_html()
+        + '</div>'
+    )
+
+
 def diag_result_inner(profile: dict, answers: dict | None = None, is_sample: bool = False) -> str:
     res = diag_result_html(profile, answers)
     score = res["score"]
@@ -1272,6 +1470,7 @@ def diag_result_inner(profile: dict, answers: dict | None = None, is_sample: boo
         f'<p class="ds-grade" id="diagGrade">{esc(res["grade"])}</p>'
         f'<p class="ds-meta" id="diagMeta">{esc(profile["catLabel"])} · {esc(profile["regionLabel"])} · {res["answered"]}/6문항 응답</p>'
         f'<h3>놓치고 있는 핵심 가중치 TOP 3</h3><ol class="ds-missed" id="diagMissed">{missed_html}</ol>'
+        f'{diag_exec_html(profile, answers)}'
         f'<p class="ds-source">{profile["sourceLine"]}</p>'
     )
 
@@ -1349,17 +1548,17 @@ def diag_script_json() -> str:
 def cat_block_html(c) -> str:
     national = (
         '<div class="region-block" data-region="national">'
-        f'<div class="tab-panel" data-tab="quiz">{quiz_html(c, "national")}</div>'
-        f'<div class="tab-panel" data-tab="matrix">{matrix_html(c, "national")}</div>'
-        f'<div class="tab-panel" data-tab="report">{report_html(c, interactive=True)}</div>'
+        f'<div class="tab-panel" data-tab="quiz">{quiz_html(c, "national", 0)}</div>'
+        f'<div class="tab-panel" data-tab="matrix">{matrix_html(c, "national", 0)}</div>'
+        f'<div class="tab-panel" data-tab="report">{report_html(c, interactive=True, depth=0)}</div>'
         '</div>'
     )
     jeju = ""
     if has_regional(c):
         jeju = (
             '<div class="region-block" data-region="jeju">'
-            f'<div class="tab-panel" data-tab="quiz">{quiz_html(c, "jeju")}</div>'
-            f'<div class="tab-panel" data-tab="matrix">{matrix_html(c, "jeju")}</div>'
+            f'<div class="tab-panel" data-tab="quiz">{quiz_html(c, "jeju", 0)}</div>'
+            f'<div class="tab-panel" data-tab="matrix">{matrix_html(c, "jeju", 0)}</div>'
             '</div>'
         )
     return f'<div class="cat-block" data-cat="{esc(c["key"])}" data-label="{esc(c["label"])}">{national}{jeju}</div>'
@@ -1430,21 +1629,26 @@ def discoveries_html() -> str:
             f'1위 <em>{esc(jtop["name"])}</em>도 <em>{jrate}%</em>({jtop["mentions"]}/{jtop["trials"]})뿐',
             f'같은 카페인데 전국은 프랜차이즈가 1위, 제주 지역 질문 「{esc(cafe_reg["text"])}」에서는 나머지 {jgap}%가 비어 있습니다.',
             gr_link(gr_cat_url(cafe), "GenRank.com 전국 순위 원문", "disc-link")
-            + gr_link(gr_cat_region_url(cafe), "GenRank.com 제주 질문 원문", "disc-link"),
+            + gr_link(gr_cat_region_url(cafe), "GenRank.com 제주 질문 원문", "disc-link")
+            + f'<a class="disc-link" href="{rel(0, "brand/compose-coffee/")}">컴포즈커피 브랜드 리포트 →</a>'
+            + f'<a class="disc-link" href="{rel(0, "brand/coffee-temple/")}">커피 템플 제주 리포트 →</a>',
         ),
         (
             ratio_tag,
             f'스터디카페 <em>{esc(row0["name"])}</em> — {esc(hi["alias"])} <em>{hi["pct"]}%</em> vs {esc(lo["alias"])} <em>{lo["pct"]}%</em>',
             ratio_sentence,
             gr_link(gr_cat_url(sc), "GenRank.com 스터디카페 원문", "disc-link")
-            + gr_link(gr_question_url(study_q), "GenRank.com 대표 질문 원문", "disc-link"),
+            + gr_link(gr_question_url(study_q), "GenRank.com 대표 질문 원문", "disc-link")
+            + f'<a class="disc-link" href="{rel(0, "brand/jaksim/")}">Jaksim 브랜드 리포트 →</a>'
+            + f'<a class="disc-link" href="{rel(0, "q/study-cafes-best-general/")}">질문 전용 리포트 →</a>',
         ),
         (
             "전 업종 단일 출처 지배",
             f'<em>blog.naver.com</em> — {n_cats}개 업종 전부 인용 1위, 카페 인용률 <em>{c_rate}%</em>({c_cited}/{c_ans})',
             f'{n_cats}개 업종 모두 네이버 블로그가 AI 인용 1위. 공식 홈페이지·업종 정보 사이트(유형 ‘기타’)가 그 뒤를 받칩니다.',
             gr_link(gr_sources_url(), "GenRank.com 출처 지수 원문", "disc-link")
-            + gr_link(gr_cat_url(cafe), "GenRank.com 카페 원문", "disc-link"),
+            + gr_link(gr_cat_url(cafe), "GenRank.com 카페 원문", "disc-link")
+            + f'<a class="disc-link" href="{rel(0, "q/cafe-jeju/")}">제주 카페 질문 리포트 →</a>',
         ),
     ]
     cards_html = "".join(
@@ -1463,8 +1667,55 @@ def discoveries_html() -> str:
     )
 
 
+def deep_reports_html() -> str:
+    """메인 하단: 브랜드 8개·질문 8개 개별 SEO 페이지 바로가기 그리드."""
+    b_cards = []
+    for slug, key, name in BRAND_PAGES:
+        c = CAT_BY_KEY[key]
+        t = next((x for x in c["rankings"]["top"] if x["name"] == name), None)
+        rl = None
+        if has_regional(c):
+            rl = next((x for x in c["regional"]["leaders"] if x["name"] == name), None)
+        if t:
+            meta = f"전국 {t['rank']}위 · {one(t['score'])}점"
+        elif rl:
+            meta = f"제주 {c['regional']['leaders'].index(rl) + 1}위 · 언급률 {rl['rate']}%"
+        else:
+            meta = c["label"]
+        b_cards.append(
+            f'<a href="brand/{slug}/"><span class="cl-ico">{icon_svg(key)}</span>'
+            f'<strong>{esc(name)} <span class="deep-cat">{esc(c["label"])}</span></strong>'
+            f'<small>{esc(meta)} · AI 6곳 언급률 비교</small></a>'
+        )
+    q_cards = []
+    for slug, key, gr_slug in QUESTION_PAGES:
+        c = CAT_BY_KEY[key]
+        if has_regional(c) and gr_slug == c["regional"]["slug"]:
+            r = c["regional"]
+            qtext = r["text"]
+            sub = f"제주 지역 질문 · {r['total_entities']}곳 언급 · 1위 {r['leaders'][0]['name']} {r['leaders'][0]['rate']}%"
+        else:
+            qq = next((x for x in c["questions"]["list"] if x["slug"] == gr_slug), None)
+            qtext = qq["text"] if qq else (c["feature"]["text"] if c.get("feature") else gr_slug)
+            sub = f"{c['label']} · GenRank 질문 점수 {qq.get('score', 0) if qq else 0} · 1위 {c['rankings']['top'][0]['name']}"
+        q_cards.append(
+            f'<a href="q/{slug}/"><span class="cl-ico">{icon_svg(key)}</span>'
+            f'<strong>「{esc(qtext)}」</strong><small>{esc(sub)}</small></a>'
+        )
+    return (
+        '    <section class="reports deep-reports" aria-labelledby="deepTitle">\n      <div class="wrap">\n'
+        '        <div class="sub-rule"><h2 class="h3" id="deepTitle">브랜드별 · 질문별 심층 리포트</h2>'
+        f'<small>메인·업종 표에서 브랜드명과 질문명을 누르면 각 전용 페이지로 이동합니다. 브랜드 {len(BRAND_PAGES)}개 · 질문 {len(QUESTION_PAGES)}개 · 모두 고유 제목·설명·canonical의 정적 페이지.</small></div>\n'
+        '        <h3 class="deep-h">브랜드별 AI 6곳 언급률 비교</h3>\n'
+        f'        <div class="cat-links">{"".join(b_cards)}</div>\n'
+        '        <h3 class="deep-h">질문별 AI 6곳 실제 답변</h3>\n'
+        f'        <div class="cat-links">{"".join(q_cards)}</div>\n'
+        '      </div>\n    </section>\n'
+    )
+
+
 def write_index():
-    title = ("AI 사장님 레이더 v3 — 우리 가게 AI 추천 준비도 진단기 (0~100점) | GenRank.com 데이터")
+    title = ("AI 사장님 레이더 v4 — 우리 가게 AI 추천 준비도 진단기 (0~100점) | GenRank.com 데이터")
     desc = ("GenRank.com 한국어 인덱스 실데이터로 우리 업종·우리 동네에서 AI 6곳이 누굴 먼저 추천하는지 확인하고, "
             "6문항으로 우리 가게 AI 추천 준비도(0~100점)와 오늘의 처방전을 받아보세요. 질문 2,939건, 방법론 v7.3, 2026-12-27 회차.")
     canonical = BASE + "/"
@@ -1473,7 +1724,7 @@ def write_index():
     jsonld = [
         {
             "@context": "https://schema.org", "@type": "WebApplication",
-            "name": "AI 사장님 레이더 v3", "url": canonical, "applicationCategory": "BusinessApplication",
+            "name": "AI 사장님 레이더 v4", "url": canonical, "applicationCategory": "BusinessApplication",
             "operatingSystem": "Web", "inLanguage": "ko",
             "description": desc,
             "offers": {"@type": "Offer", "price": "0", "priceCurrency": "KRW"},
@@ -1534,7 +1785,7 @@ def write_index():
         <aside class="stat-card" aria-label="이번 회차 요약">
           <div class="stat-top">
             <span class="stat-kicker">THIS WEEK · 이번 회차</span>
-            <span class="stat-stamp">SNAPSHOT v3</span>
+            <span class="stat-stamp">SNAPSHOT v4</span>
           </div>
           <div class="stat-big"><strong id="statQuestions">{fmt(total_q)}</strong><span>개 질문 × AI 6곳</span></div>
           <p class="stat-sub">전국 <b>{fmt(snap['index']['categories_total'])}</b>개 업종 중 소상공인 대표 <b>8개 업종</b> · 제주 포함 <b>{fmt(snap['index']['regions_with_data'])}</b>개 지역의 동네 질문을 함께 측정했습니다.</p>
@@ -1618,6 +1869,8 @@ def write_index():
         <div class="cat-links">{cat_links}</div>
       </div>
     </section>
+
+{deep_reports_html()}
   </main>
 {footer_html(0)}
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -1663,19 +1916,27 @@ def category_page_head_jsonld(c, canonical, desc) -> list:
     ]
 
 
-def top_table_html(c) -> str:
+def top_table_html(c, depth: int = 1) -> str:
     top = c["rankings"]["top"]
     max_s = top[0]["score"] or 1
-    rows = "".join(
-        f'<tr><td class="tt-rank">{t["rank"]}</td>'
-        f'<td class="tt-name"><a href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer">{esc(t["name"])} <span aria-hidden="true">↗</span></a></td>'
-        f'<td class="tt-score">{esc(one(t["score"]))}</td>'
-        f'<td class="tt-delta">{delta_chip(t.get("delta"), t.get("previous_rank"))}</td>'
-        f'<td class="tt-bar"><span><i style="width:{max(6, round(t["score"] / max_s * 100))}%"></i></span></td>'
-        f'<td class="tt-raw"><a class="row-raw" href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer" '
-        f'title="{esc("GenRank.com ‘" + t["name"] + "’ 업체 원문")}">GenRank 원문 <span aria-hidden="true">↗</span></a></td></tr>'
-        for t in top
-    )
+    rows = ""
+    for t in top:
+        bslug = brand_slug_for(t["name"])
+        if bslug:
+            name_cell = (f'<a class="brand-int" href="{rel(depth, "brand/" + bslug + "/")}">{esc(t["name"])} '
+                         '<span aria-hidden="true">→</span></a>')
+        else:
+            name_cell = (f'<a href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer">'
+                         f'{esc(t["name"])} <span aria-hidden="true">↗</span></a>')
+        rows += (
+            f'<tr><td class="tt-rank">{t["rank"]}</td>'
+            f'<td class="tt-name">{name_cell}</td>'
+            f'<td class="tt-score">{esc(one(t["score"]))}</td>'
+            f'<td class="tt-delta">{delta_chip(t.get("delta"), t.get("previous_rank"))}</td>'
+            f'<td class="tt-bar"><span><i style="width:{max(6, round(t["score"] / max_s * 100))}%"></i></span></td>'
+            f'<td class="tt-raw"><a class="row-raw" href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer" '
+            f'title="{esc("GenRank.com ‘" + t["name"] + "’ 업체 원문")}">GenRank 원문 <span aria-hidden="true">↗</span></a></td></tr>'
+        )
     return (
         '<div class="top-table-wrap"><table class="top-table">'
         '<thead><tr><th scope="col">순위</th><th scope="col">브랜드</th><th scope="col">GenRank 점수</th><th scope="col">전주 대비</th><th scope="col">점수 분포</th><th scope="col">원문</th></tr></thead>'
@@ -1685,12 +1946,12 @@ def top_table_html(c) -> str:
     )
 
 
-def regional_summary_table(c) -> str:
+def regional_summary_table(c, depth: int = 1) -> str:
     reg = c["regional"]
     L = reg["leaders"]
     max_m = max(l["mentions"] for l in L) or 1
     rows = "".join(
-        f'<tr><td class="tt-rank">{i + 1}</td><td class="tt-name">{esc(l["name"])}</td>'
+        f'<tr><td class="tt-rank">{i + 1}</td><td class="tt-name">{brand_name_html(l["name"], depth, "brand-int")}</td>'
         f'<td class="tt-score">{l["rate"]}%</td><td class="tt-delta">{l["mentions"]}/{l["trials"]}회</td>'
         f'<td class="tt-bar"><span><i style="width:{max(6, round(l["mentions"] / max_m * 100))}%"></i></span></td>'
         f'<td class="tt-raw"><a class="row-raw" href="{esc(gr_cat_region_url(c))}" target="_blank" rel="noopener noreferrer" '
@@ -1780,14 +2041,14 @@ def write_category_page(slug: str, c):
     <section class="seo-section" aria-labelledby="matrixTitle">
       <div class="wrap">
         <h2 id="matrixTitle">AI 6곳 온도차 매트릭스</h2>
-        {matrix_html(c, 'national')}
+        {matrix_html(c, 'national', 1)}
       </div>
     </section>
 
     <section class="seo-section" aria-labelledby="citeTitle">
       <div class="wrap">
         <h2 id="citeTitle">인용 출처 &amp; 사장님 처방전</h2>
-        {report_html(c, interactive=False)}
+        {report_html(c, interactive=False, depth=1)}
       </div>
     </section>
 
@@ -1847,7 +2108,7 @@ def write_jeju_page():
         r = c["regional"]
         L = r["leaders"]
         rows = "".join(
-            f'<tr><td class="tt-rank">{i + 1}</td><td class="tt-name">{esc(l["name"])}</td>'
+            f'<tr><td class="tt-rank">{i + 1}</td><td class="tt-name">{brand_name_html(l["name"], 1, "brand-int")}</td>'
             f'<td class="tt-score">{l["rate"]}%</td><td class="tt-delta">{l["mentions"]}/{l["trials"]}회</td></tr>'
             for i, l in enumerate(L[:8])
         )
@@ -1927,12 +2188,560 @@ def write_jeju_page():
 
 
 # =====================================================================
+# v4: 브랜드별 SEO 페이지 (brand/<slug>/index.html)
+# =====================================================================
+def brand_data(slug: str, key: str, name: str) -> dict:
+    c = CAT_BY_KEY[key]
+    nat = next((t for t in c["rankings"]["top"] if t["name"] == name), None)
+    mrow = next((r for r in c["matrix"]["rows"] if r["name"] == name), None)
+    surfaces = c["matrix"]["surfaces"]
+    ai_nat = []
+    if mrow:
+        for si, s in enumerate(surfaces):
+            cell = mrow["cells"][si]
+            ai_nat.append({"alias": s["alias"], "weight": s["weight"], "mentions": cell["mentions"],
+                           "trials": cell["trials"], "pct": cell["pct"]})
+    reg = None
+    ai_reg = []
+    if has_regional(c):
+        r = c["regional"]
+        idx = next((i for i, l in enumerate(r["leaders"]) if l["name"] == name), None)
+        if idx is not None:
+            l = r["leaders"][idx]
+            idx_of = {m["model_id"]: j for j, m in enumerate(r["models"])}
+            for s in surfaces:
+                j = idx_of.get(s["model_id"], -1)
+                mc = (l["by_model"][j] if j >= 0 and j < len(l["by_model"]) else 0) or 0
+                tc = (l["by_model_trials"][j] if j >= 0 and j < len(l["by_model_trials"]) else 0) or 0
+                ai_reg.append({"alias": s["alias"], "weight": s["weight"], "mentions": mc, "trials": tc, "pct": pct(mc, tc)})
+            reg = {"rank": idx + 1, "rate": l["rate"], "mentions": l["mentions"], "trials": l["trials"],
+                   "avg_rank": l.get("avg_rank"), "text": r["text"], "total_entities": r["total_entities"]}
+    return {"slug": slug, "key": key, "name": name, "c": c, "nat": nat, "ai_nat": ai_nat, "reg": reg, "ai_reg": ai_reg}
+
+
+def ai_compare_table(ai_rows: list) -> str:
+    rows = [x for x in ai_rows if x.get("pct") is not None]
+    if not rows:
+        return ""
+    mx = max((x["pct"] or 0) for x in rows) or 1
+    body = "".join(
+        f'<tr><td class="ai-name"><b>{esc(x["alias"])}</b></td><td class="tt-score">{x["weight"]}%</td>'
+        f'<td class="tt-delta">{x["mentions"]}/{x["trials"]}회</td>'
+        f'<td class="tt-score"><b>{x["pct"]}%</b></td>'
+        f'<td class="tt-bar"><span><i style="width:{max(4, round((x["pct"] or 0) / mx * 100))}%"></i></span></td></tr>'
+        for x in rows
+    )
+    return (
+        '<div class="top-table-wrap"><table class="top-table ai-compare">'
+        '<thead><tr><th scope="col">AI</th><th scope="col">가중치</th><th scope="col">언급/측정</th>'
+        '<th scope="col">언급률</th><th scope="col">언급률 분포</th></tr></thead>'
+        f'<tbody>{body}</tbody></table></div>'
+    )
+
+
+def ai_gap_insight(name: str, ai_rows: list, scope_txt: str) -> str:
+    rows = [x for x in ai_rows if x.get("pct") is not None]
+    if not rows:
+        return ""
+    hi = max(rows, key=lambda x: x["pct"])
+    lo = min(rows, key=lambda x: x["pct"])
+    ratio = (hi["pct"] / lo["pct"]) if lo["pct"] else None
+    ratio_txt = f" — 약 {one(ratio)}배 차이" if ratio else " — 한쪽은 언급률 0%"
+    return (
+        f'<div class="insight">{scope_txt} <b>{esc(name)}</b>{josa(name, "이")} AI에게 불리는 정도는 '
+        f'<b>{esc(hi["alias"])} {hi["pct"]}%</b> vs <b>{esc(lo["alias"])} {lo["pct"]}%</b>{ratio_txt}. '
+        f'어느 AI에게 묻느냐에 따라 추천 여부가 달라집니다.</div>'
+    )
+
+
+def branch_brand_links_html(key: str, cur_slug: str, depth: int) -> str:
+    out = []
+    for bslug, bname in BRAND_PAGES_BY_CAT.get(key, []):
+        if bslug == cur_slug:
+            out.append(f'<span class="chip-here">{esc(bname)} (현재 페이지)</span>')
+        else:
+            out.append(f'<a class="btn btn-line btn-sm" href="{rel(depth, "brand/" + bslug + "/")}">{esc(bname)} 리포트 →</a>')
+    for qslug, _gr in Q_PAGES_BY_CAT.get(key, []):
+        out.append(f'<a class="btn btn-line btn-sm" href="{rel(depth, "q/" + qslug + "/")}">질문 리포트: /q/{esc(qslug)} →</a>')
+    return " ".join(out)
+
+
+def write_brand_page(slug: str, key: str, name: str):
+    d = brand_data(slug, key, name)
+    c, nat, reg = d["c"], d["nat"], d["reg"]
+    page = PAGE_OF[key]
+    canonical = f"{BASE}/brand/{slug}/"
+    primary_ai = d["ai_nat"] if nat and d["ai_nat"] else d["ai_reg"]
+    rows = [x for x in primary_ai if x.get("pct") is not None]
+    hi = max(rows, key=lambda x: x["pct"]) if rows else None
+    lo = min(rows, key=lambda x: x["pct"]) if rows else None
+    scope_word = "전국" if nat else "제주"
+
+    if nat:
+        rank_txt = f"전국 {nat['rank']}위"
+        title = f"{name} AI 추천 순위 — {c['label']} 전국 {nat['rank']}위 · AI 6곳 언급률 비교 | AI 사장님 레이더"
+        desc = (f"{snap['week_start']} 회차 GenRank.com 한국어 인덱스 기준. {c['name']}에서 {name}{josa(name, '은')} "
+                f"전국 {nat['rank']}위(GenRank {one(nat['score'])}점). "
+                + (f"AI 6곳 언급률은 {hi['alias']} {hi['pct']}% ~ {lo['alias']} {lo['pct']}%로 갈립니다. " if hi and lo else "")
+                + "AI별 언급률 비교와 GenRank.com 원문 링크를 한 페이지에 정리했습니다.")
+    else:
+        rank_txt = f"제주 {reg['rank']}위"
+        title = f"{name} — 제주 {c['label']} AI 추천 {reg['rank']}위 · AI 6곳 언급률 비교 | AI 사장님 레이더"
+        desc = (f"{snap['week_start']} 회차 GenRank.com 제주 지역 질문 「{reg['text']}」(최근 4주) 기준. "
+                f"{name}{josa(name, '은')} {reg['total_entities']}곳 중 {reg['rank']}위(언급률 {reg['rate']}%, {reg['mentions']}/{reg['trials']}회). "
+                + (f"{hi['alias']} {hi['pct']}% vs {lo['alias']} {lo['pct']}% — AI별 언급률 비교." if hi and lo else ""))
+
+    faq = []
+    if nat:
+        faq.append({"q": f"{c['name']}에서 {name}{josa(name, '은')} 몇 위인가요?",
+                    "a": f"GenRank.com {nat.get('week_start', c['rankings']['week_start'])} 회차 기준 전국 {nat['rank']}위, GenRank 점수 {one(nat['score'])}점입니다. "
+                         + (f"2위와의 차이는 {one(nat['score'] - c['rankings']['top'][1]['score'])}점입니다." if nat['rank'] == 1 and len(c['rankings']['top']) > 1 else "")})
+    if reg:
+        faq.append({"q": f"제주 지역 질문에서 {name}{josa(name, '은')} 어떻게 언급되나요?",
+                    "a": f"「{reg['text']}」 최근 4주 집계에서 {reg['total_entities']}곳이 언급됐고 {name}{josa(name, '은')} {reg['rank']}위, 언급률 {reg['rate']}%({reg['mentions']}/{reg['trials']}회)입니다."})
+    if hi and lo:
+        faq.append({"q": f"AI 6곳이 {name}{josa(name, '을')} 언급하는 비율은 어떻게 다른가요?",
+                    "a": f"{scope_word} 기준 가장 높은 AI는 {hi['alias']} {hi['pct']}%, 가장 낮은 AI는 {lo['alias']} {lo['pct']}%입니다. "
+                         f"언급률은 해당 AI가 이 업종 질문에 답한 횟수 중 {name}{josa(name, '을')} 실제로 언급한 비율입니다."})
+    faq.append({"q": "이 수치는 어디서 확인할 수 있나요?",
+                "a": "GenRank.com 한국어 인덱스(API v2)의 공개 데이터를 기반으로 하며, 아래 GenRank.com 원문 딥링크에서 직접 확인할 수 있습니다."})
+
+    jsonld = [
+        {"@context": "https://schema.org", "@type": "Dataset",
+         "name": f"{name} AI 추천 언급률 (GenRank.com 한국어 인덱스, {snap['week_start']})",
+         "description": desc, "url": canonical, "isBasedOn": gr_entity_url(nat.get("slug") or name) if nat else gr_cat_region_url(c),
+         "inLanguage": "ko", "temporalCoverage": snap["week_start"], "license": GEN + "/terms#data-license",
+         "variableMeasured": ["GenRank 점수", "AI별 언급률", "지역 언급률"],
+         "distribution": {"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": BASE + "/data/snapshot.json"}},
+        {"@context": "https://schema.org", "@type": "BreadcrumbList",
+         "itemListElement": [
+             {"@type": "ListItem", "position": 1, "name": "AI 사장님 레이더", "item": BASE + "/"},
+             {"@type": "ListItem", "position": 2, "name": c["label"], "item": f"{BASE}/{page}/"},
+             {"@type": "ListItem", "position": 3, "name": name, "item": canonical},
+         ]},
+        {"@context": "https://schema.org", "@type": "FAQPage",
+         "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faq]},
+    ]
+
+    # ---- hero stats ----
+    if nat:
+        stats = (
+            f'<div><small>전국 순위</small><strong>{nat["rank"]}위</strong><span>{esc(c["label"])} · 전체 {fmt(c["rankings"]["total"])}개 중</span></div>'
+            f'<div><small>GenRank 점수</small><strong>{esc(one(nat["score"]))}점</strong><span>직전 회차 대비 {("▲" + str(nat["delta"])) if (nat.get("delta") or 0) > 0 else (("▼" + str(-nat["delta"])) if (nat.get("delta") or 0) < 0 else "변동 없음")}</span></div>'
+            f'<div><small>AI 최고 언급률</small><strong>{esc(hi["alias"]) if hi else "—"} {hi["pct"] if hi else 0}%</strong><span>{hi["mentions"] if hi else 0}/{hi["trials"] if hi else 0}회</span></div>'
+            f'<div><small>AI 최저 언급률</small><strong>{esc(lo["alias"]) if lo else "—"} {lo["pct"] if lo else 0}%</strong><span>{lo["mentions"] if lo else 0}/{lo["trials"] if lo else 0}회</span></div>'
+        )
+    else:
+        stats = (
+            f'<div><small>제주 지역 순위</small><strong>{reg["rank"]}위</strong><span>{reg["total_entities"]}곳 언급 · 4주 집계</span></div>'
+            f'<div><small>언급률</small><strong>{reg["rate"]}%</strong><span>{reg["mentions"]}/{reg["trials"]}회</span></div>'
+            f'<div><small>AI 최고 언급률</small><strong>{esc(hi["alias"]) if hi else "—"} {hi["pct"] if hi else 0}%</strong><span>{hi["mentions"] if hi else 0}/{hi["trials"] if hi else 0}회</span></div>'
+            f'<div><small>AI 최저 언급률</small><strong>{esc(lo["alias"]) if lo else "—"} {lo["pct"] if lo else 0}%</strong><span>{lo["mentions"] if lo else 0}/{lo["trials"] if lo else 0}회</span></div>'
+        )
+
+    # ---- AI comparison section ----
+    if nat:
+        ai_block = (
+            '<section class="seo-section" aria-labelledby="aiTitle"><div class="wrap">'
+            f'<h2 id="aiTitle">{esc(name)} — AI 6곳 언급률 비교 (전국)</h2>'
+            f'<p class="p-desc">GenRank.com 카테고리 매트릭스(최근 4주, {esc(c["matrix"]["window"]["from_week"])} ~ {esc(c["matrix"]["window"]["to_week"])})에서 '
+            f'{esc(name)}{josa(name, "이")} 각 AI 답변에 언급된 비율입니다. 칸 숫자는 언급 횟수/측정 횟수와 언급률.</p>'
+            + ai_gap_insight(name, d["ai_nat"], "전국 기준")
+            + ai_compare_table(d["ai_nat"])
+            + f'<p class="footnote">출처: GenRank.com 카테고리 매트릭스 API(언급 수/측정 수, 4주 누적) · 가중치는 GenRank 가중치(%) · '
+            + gr_link(gr_cat_url(c), f"GenRank.com ‘{c['name']}’ 매트릭스 원문") + '</p>'
+            '</div></section>'
+        )
+    else:
+        ai_block = (
+            '<section class="seo-section" aria-labelledby="aiTitle"><div class="wrap">'
+            f'<h2 id="aiTitle">{esc(name)} — AI 6곳 언급률 비교 (제주)</h2>'
+            f'<p class="p-desc">제주 지역 질문 「{esc(reg["text"])}」의 최근 4주 셀(모델 6곳 × 4주)을 합산한 언급률입니다. '
+            f'이 브랜드는 전국 TOP 10에는 들지 않았지만, 제주 지역 질문에서는 {reg["rank"]}위입니다.</p>'
+            + ai_gap_insight(name, d["ai_reg"], "제주 지역 질문 기준")
+            + ai_compare_table(d["ai_reg"])
+            + f'<p class="footnote">GenRank 지역 질문 <code>{esc(c["regional"]["slug"])}</code>의 4주 셀을 합산한 자체 집계 · '
+            + gr_link(gr_cat_region_url(c), f"GenRank.com 제주 {c['name']} 지역 결과 원문") + '</p>'
+            '</div></section>'
+        )
+
+    # ---- regional section (for national brands on jeju-measured categories) ----
+    reg_block = ""
+    if has_regional(c):
+        if reg and nat:
+            reg_block = (
+                '<section class="seo-section" aria-labelledby="regTitle"><div class="wrap">'
+                f'<h2 id="regTitle">제주 지역 질문에서 {esc(name)}</h2>'
+                f'<p class="p-desc">「{esc(reg["text"])}」 최근 4주 집계에서 {reg["total_entities"]}곳이 언급됐고, '
+                f'{esc(name)}{josa(name, "은")} {reg["rank"]}위(언급률 {reg["rate"]}%, {reg["mentions"]}/{reg["trials"]}회)입니다.</p>'
+                + ai_compare_table(d["ai_reg"])
+                + f'<p class="footnote">제주 지역 셀 집계 · ' + gr_link(gr_cat_region_url(c), "제주 지역 결과 원문") + ' '
+                + f'<a href="../../{PAGE_OF[c["key"]]}/#jejuTitle">제주 지역 전체 순위 보기 →</a></p>'
+                '</div></section>'
+            )
+        elif nat:
+            reg_block = (
+                '<section class="seo-section" aria-labelledby="regTitle"><div class="wrap">'
+                f'<h2 id="regTitle">제주 지역 질문에서 {esc(name)}</h2>'
+                f'<p class="p-desc">이번 회차 제주 지역 질문 「{esc(c["regional"]["text"])}」의 상위 8곳 안에는 {esc(name)}{josa(name, "이")} 이름을 올리지 못했습니다. '
+                f'제주에서는 {c["regional"]["total_entities"]}곳이 언급되는 등 전국과 판도가 다릅니다.</p>'
+                '<p class="seo-cta-line"><a class="btn btn-line btn-sm" href="../../jeju/">제주 우리 동네 리포트 보기 →</a> '
+                + gr_link(gr_cat_region_url(c), "GenRank.com 제주 지역 결과 원문") + '</p>'
+                '</div></section>'
+            )
+
+    # ---- ranking context ----
+    ctx_rows = []
+    if nat:
+        for t in c["rankings"]["top"][:5]:
+            ctx_rows.append(
+                f'<tr{" class=\"is-self\"" if t["name"] == name else ""}><td class="tt-rank">{t["rank"]}</td>'
+                f'<td class="tt-name">{brand_name_html(t["name"], 2, "brand-int")}</td>'
+                f'<td class="tt-score">{esc(one(t["score"]))}</td><td class="tt-delta">{delta_chip(t.get("delta"), t.get("previous_rank"))}</td></tr>'
+            )
+        ctx_head = '<thead><tr><th scope="col">순위</th><th scope="col">브랜드</th><th scope="col">GenRank 점수</th><th scope="col">전주 대비</th></tr></thead>'
+        ctx_title = f"{c['name']} 전국 TOP 5"
+    else:
+        for i, l in enumerate(c["regional"]["leaders"][:5]):
+            ctx_rows.append(
+                f'<tr{" class=\"is-self\"" if l["name"] == name else ""}><td class="tt-rank">{i + 1}</td>'
+                f'<td class="tt-name">{brand_name_html(l["name"], 2, "brand-int")}</td>'
+                f'<td class="tt-score">{l["rate"]}%</td><td class="tt-delta">{l["mentions"]}/{l["trials"]}회</td></tr>'
+            )
+        ctx_head = '<thead><tr><th scope="col">순위</th><th scope="col">제주 업체</th><th scope="col">언급률</th><th scope="col">언급/측정</th></tr></thead>'
+        ctx_title = f"제주 {c['name']} TOP 5"
+    ctx_block = (
+        '<section class="seo-section" aria-labelledby="ctxTitle"><div class="wrap">'
+        f'<h2 id="ctxTitle">{esc(ctx_title)} — 경쟁 구도</h2>'
+        '<div class="top-table-wrap"><table class="top-table">' + ctx_head + '<tbody>' + "".join(ctx_rows) + '</tbody></table></div>'
+        f'<p class="footnote">출처: GenRank.com — {esc(snap["week_start"])} 회차 · '
+        + f'<a href="../../{page}/">{esc(c["label"])} 전체 리포트 보기 →</a></p>'
+        '</div></section>'
+    )
+
+    # ---- GenRank deep links ----
+    gr_links = [gr_link(gr_cat_url(c), f"GenRank.com ‘{c['name']}’ 카테고리 원문")]
+    if nat:
+        gr_links.insert(0, gr_link(gr_entity_url(nat.get("slug") or name), f"GenRank.com ‘{name}’ 업체 원문"))
+    if has_regional(c):
+        gr_links.append(gr_link(gr_cat_region_url(c), f"GenRank.com 제주 {c['name']} 지역 질문 원문"))
+        if reg:
+            gr_links.append(gr_link(gr_question_url(c["regional"]["slug"]), f"GenRank.com 질문 {c['regional']['slug']}"))
+    gr_links.append(gr_link(gr_question_url(c["questions"]["feature_slug"]), f"GenRank.com 대표 질문 {c['questions']['feature_slug']}"))
+    gr_block = (
+        '<section class="seo-section" aria-labelledby="grTitle"><div class="wrap">'
+        '<h2 id="grTitle">GenRank.com 원문 딥링크</h2>'
+        f'<p class="seo-cta-line">{" ".join(gr_links)}</p>'
+        f'<p class="footnote">수치는 <code>data/snapshot.json</code> 정적 스냅샷({esc(snap["week_start"])} 회차 · 방법론 v{esc(snap["methodology_version"])})에서 계산했습니다. '
+        '모든 데이터 출처: GenRank.com.</p>'
+        '</div></section>'
+    )
+
+    faq_visible = "".join(
+        f'<details class="faq-item"><summary><strong>{esc(f["q"])}</strong></summary><p>{esc(f["a"])}</p></details>'
+        for f in faq
+    )
+
+    rel_links = [f'<a class="btn btn-line btn-sm" href="../../{page}/">{esc(c["label"])} 리포트 →</a>',
+                 '<a class="btn btn-line btn-sm" href="../../">전체 대시보드</a>']
+    if has_regional(c):
+        rel_links.append('<a class="btn btn-line btn-sm" href="../../jeju/">제주 우리 동네 리포트</a>')
+    for qslug, _gr in Q_PAGES_BY_CAT.get(key, []):
+        rel_links.append(f'<a class="btn btn-line btn-sm" href="../../q/{qslug}/">질문 리포트 /q/{esc(qslug)} →</a>')
+
+    body = f"""{head_block(title, desc, canonical, BASE + '/assets/og-image.png', jsonld, 2, og_type="article")}
+<body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+{ticker_html(2)}
+{header_html(2)}
+{subnav_html(2, "")}
+  <main id="main">
+    <section class="seo-hero">
+      <div class="wrap">
+        <p class="crumbs"><a class="back-link" href="../../{page}/">← {icon_svg(key, 'ico')} {esc(c['label'])} 리포트로 돌아가기</a> <span aria-hidden="true">·</span> <a href="../../">전체 대시보드</a></p>
+        <p class="eyebrow"><span>브랜드별 AI 추천 리포트</span><span>{esc(c['label'])}</span><span>{esc(snap['week_start'])} 회차 · 방법론 v{esc(snap['methodology_version'])}</span></p>
+        <h1>{esc(name)} — {esc(c['label'])} AI 6곳이 언급하는 비율</h1>
+        <p class="lead">GenRank.com 한국어 인덱스 실데이터로 <b>{esc(name)}</b>{josa(name, '이')} ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭의 답변에서 각각 얼마나 언급되는지 비교했습니다. {esc(scope_word)} 기준 <b>{esc(rank_txt)}</b>.</p>
+        <div class="seo-stats">{stats}</div>
+        <p class="seo-cta-line"><a class="btn btn-primary" href="../../#diagnose">우리 가게 AI 추천 준비도 진단 (0~100점) →</a> <a class="btn btn-ghost" href="../../#cat={esc(key)}&amp;tab=matrix">메인에서 전체 매트릭스 보기</a></p>
+      </div>
+    </section>
+{ai_block}
+{reg_block}
+{ctx_block}
+{gr_block}
+    <section class="seo-section" aria-labelledby="faqTitle"><div class="wrap">
+      <h2 id="faqTitle">자주 묻는 질문</h2>
+      <div class="faq-list">{faq_visible}</div>
+    </div></section>
+    <section class="seo-section" aria-labelledby="navTitle"><div class="wrap">
+      <h2 id="navTitle">관련 리포트</h2>
+      <p class="seo-cta-line">{''.join(rel_links)}</p>
+      <p class="footnote">같은 업종의 다른 브랜드·질문 리포트: {branch_brand_links_html(key, slug, 2)}</p>
+    </div></section>
+  </main>
+{footer_html(2)}
+</body>
+</html>
+"""
+    out_dir = ROOT / "brand" / slug
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "index.html").write_text(body, encoding="utf-8")
+    return len(body)
+
+
+# =====================================================================
+# v4: 질문별 SEO 페이지 (q/<slug>/index.html)
+# =====================================================================
+def question_page_data(slug: str, key: str, gr_slug: str) -> dict:
+    c = CAT_BY_KEY[key]
+    if has_regional(c) and gr_slug == c["regional"]["slug"]:
+        return {"kind": "regional", "c": c, "slug": slug, "gr_slug": gr_slug, "q": None, "feature": None}
+    qq = next((x for x in c["questions"]["list"] if x["slug"] == gr_slug), None)
+    feat = c.get("feature") if c.get("feature") and c["feature"]["slug"] == gr_slug else None
+    return {"kind": "feature", "c": c, "slug": slug, "gr_slug": gr_slug, "q": qq, "feature": feat}
+
+
+def write_question_page(slug: str, key: str, gr_slug: str):
+    d = question_page_data(slug, key, gr_slug)
+    c = d["c"]
+    page = PAGE_OF[key]
+    canonical = f"{BASE}/q/{slug}/"
+    kind = d["kind"]
+
+    if kind == "regional":
+        r = c["regional"]
+        qtext = r["text"]
+        L = r["leaders"]
+        top_names = ", ".join(x["name"] for x in L[:5])
+        title = f"「{qtext}」 AI 6곳 실제 답변·추천 업체 비교 — 제주 {c['label']} | AI 사장님 레이더"
+        desc = (f"GenRank.com 제주 지역 질문 「{qtext}」의 최근 4주 응답을 집계했습니다. {r['total_entities']}곳이 언급됐고 "
+                f"1위 {L[0]['name']}({L[0]['rate']}%), 2위 {L[1]['name']}({L[1]['rate']}%). AI 6곳이 실제로 꼽은 곳과 답변 요약을 한 페이지에.")
+        faq = [
+            {"q": f"「{qtext}」에 AI 6곳이 가장 많이 꼽은 곳은?",
+             "a": f"최근 4주 지역 질문 집계에서 {r['total_entities']}곳이 언급됐고 1위는 {L[0]['name']}(언급률 {L[0]['rate']}%, {L[0]['mentions']}/{L[0]['trials']}회), 2위는 {L[1]['name']}({L[1]['rate']}%)입니다."},
+            {"q": "제주 지역 순위는 어떻게 집계되나요?",
+             "a": "GenRank API v2에는 지역 전용 순위 엔드포인트가 없어, 지역 질문 셀(모델 6곳 × 4주 mentions/trials)을 합산한 자체 집계입니다."},
+            {"q": "이 질문의 GenRank 원문은 어디서 보나요?",
+             "a": f"GenRank.com 질문 페이지 /q/{r['slug']} 또는 지역 결과 페이지에서 확인할 수 있습니다."},
+        ]
+        jsonld = [
+            {"@context": "https://schema.org", "@type": "Dataset",
+             "name": f"「{qtext}」 AI 6곳 지역 질문 결과 (GenRank.com 한국어 인덱스, {snap['week_start']})",
+             "description": desc, "url": canonical, "isBasedOn": gr_question_url(r["slug"]), "inLanguage": "ko",
+             "temporalCoverage": snap["week_start"], "license": GEN + "/terms#data-license",
+             "spatialCoverage": {"@type": "Place", "name": "제주특별자치도"},
+             "distribution": {"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": BASE + "/data/snapshot.json"}},
+            {"@context": "https://schema.org", "@type": "BreadcrumbList",
+             "itemListElement": [
+                 {"@type": "ListItem", "position": 1, "name": "AI 사장님 레이더", "item": BASE + "/"},
+                 {"@type": "ListItem", "position": 2, "name": c["label"], "item": f"{BASE}/{page}/"},
+                 {"@type": "ListItem", "position": 3, "name": qtext, "item": canonical}]},
+            {"@context": "https://schema.org", "@type": "FAQPage",
+             "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faq]},
+        ]
+        max_m = max(x["mentions"] for x in L) or 1
+        leader_rows = "".join(
+            f'<tr{" class=\"is-self\"" if i == 0 else ""}><td class="tt-rank">{i + 1}</td>'
+            f'<td class="tt-name">{brand_name_html(l["name"], 2, "brand-int")}</td>'
+            f'<td class="tt-score"><b>{l["rate"]}%</b></td><td class="tt-delta">{l["mentions"]}/{l["trials"]}회</td>'
+            f'<td class="tt-bar"><span><i style="width:{max(6, round(l["mentions"] / max_m * 100))}%"></i></span></td></tr>'
+            for i, l in enumerate(L)
+        )
+        stats = (
+            f'<div><small>언급된 업체</small><strong>{r["total_entities"]}곳</strong><span>최근 4주 · 모델 6곳</span></div>'
+            f'<div><small>1위</small><strong>{esc(L[0]["name"])}</strong><span>언급률 {L[0]["rate"]}%</span></div>'
+            f'<div><small>2위</small><strong>{esc(L[1]["name"])}</strong><span>언급률 {L[1]["rate"]}%</span></div>'
+            f'<div><small>1위 언급/측정</small><strong>{L[0]["mentions"]}/{L[0]["trials"]}회</strong><span>평균 {L[0].get("avg_rank", "—")}위</span></div>'
+        )
+        leaders_block = (
+            '<section class="seo-section" aria-labelledby="leadTitle"><div class="wrap">'
+            f'<h2 id="leadTitle">「{esc(qtext)}」 AI 6곳이 가장 많이 꼽은 곳 TOP {len(L)}</h2>'
+            '<div class="top-table-wrap"><table class="top-table">'
+            '<thead><tr><th scope="col">순위</th><th scope="col">제주 업체</th><th scope="col">언급률</th><th scope="col">언급/측정</th><th scope="col">언급 분포</th></tr></thead>'
+            f'<tbody>{leader_rows}</tbody></table></div>'
+            f'<p class="footnote">GenRank 지역 질문 <code>{esc(r["slug"])}</code>의 4주 셀을 합산한 자체 집계입니다. '
+            + gr_link(gr_cat_region_url(c), f"GenRank.com 제주 {c['name']} 지역 결과 원문") + ' '
+            + gr_link(gr_question_url(r["slug"]), f"GenRank.com 질문 /q/{r['slug']}") + '</p>'
+            '</div></section>'
+        )
+        answers_block = (
+            '<section class="seo-section" aria-labelledby="ansTitle"><div class="wrap">'
+            f'<h2 id="ansTitle">AI 6곳의 실제 답변 요약</h2>'
+            '<div class="ans-grid reg">' + "".join(answer_card_html(a, regional=True) for a in r["answers"]) + '</div>'
+            f'<p class="footnote">GenRank 지역 질문 결과의 응답을 요약한 것입니다. 답변에 꼽힌 업체: <b>{esc(top_names)}</b> 등.</p>'
+            '</div></section>'
+        )
+        gr_links = [gr_link(gr_question_url(r["slug"]), f"GenRank.com 질문 /q/{r['slug']} 원문"),
+                    gr_link(gr_cat_region_url(c), f"GenRank.com 제주 {c['name']} 지역 결과 원문"),
+                    gr_link(gr_region_url("jeju"), "GenRank.com 제주 지역 지수")]
+        lead_txt = (f"GenRank.com 제주 지역 질문 「{qtext}」의 최근 4주 응답을 집계했습니다. AI 6곳이 <b>{r['total_entities']}곳</b>을 언급했고, "
+                    f"1위 <b>{esc(L[0]['name'])}</b>의 언급률도 <b>{L[0]['rate']}%</b> — 나머지 {100 - L[0]['rate']:.1f}%는 비어 있습니다.")
+    else:
+        feat = d["feature"]
+        qq = d["q"] or {}
+        qtext = (feat or {}).get("text") or qq.get("text") or gr_slug
+        answers = (feat or {}).get("answers") or []
+        ask_models = [a["alias"] for a in answers if a.get("asks_region")]
+        agg = {}
+        for a in answers:
+            seen = set()
+            for e in (a.get("entities") or []):
+                n = str(e)
+                if n in seen:
+                    continue
+                seen.add(n)
+                rec = agg.setdefault(n, {"count": 0, "models": []})
+                rec["count"] += 1
+                rec["models"].append(a["alias"])
+        agg_sorted = sorted(agg.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
+        top_ents = [x[0] for x in agg_sorted[:5]]
+        intent_ko = {"best": "추천·비교", "transactional": "구매·이용", "compare": "비교", "choose": "선택"}.get(qq.get("intent"), "질문")
+        title = f"「{qtext}」 AI 6곳 실제 답변 비교 — {c['label']} | AI 사장님 레이더"
+        desc = (f"GenRank.com {snap['week_start']} 회차 질문 「{qtext}」에 AI 6곳(ChatGPT·Claude·Gemini·구글 AI 개요·네이버 AI 브리핑·네이버 AI 탭)이 "
+                + (f"실제로 꼽은 곳: {', '.join(top_ents[:4])} 등. " if top_ents else "답한 내용을 ")
+                + "꼽은 곳과 답변 요약으로 비교했습니다.")
+        faq = [{"q": f"「{qtext}」에 AI 6곳이 꼽은 곳은 어디인가요?",
+                "a": (f"AI 6곳 답변에서 가장 많이 등장한 곳은 {', '.join(top_ents[:5])} 순입니다." if top_ents else "이 질문의 답변에서 특정 업체가 꼽히지 않았습니다.")}]
+        if ask_models:
+            faq.append({"q": "AI가 지역을 되묻는 답변이 있나요?",
+                        "a": f"{', '.join(ask_models)}가 “어느 지역에서 찾으세요?”라고 되물었습니다. 질문에 지역명이 없으면 AI는 추천을 미룹니다."})
+        faq.append({"q": "이 질문은 어떤 업종 질문인가요?",
+                    "a": f"GenRank.com ‘{c['name']}’ 카테고리의 {intent_ko} 질문이며, 질문 원문은 /q/{gr_slug}에서 볼 수 있습니다."})
+        jsonld = [
+            {"@context": "https://schema.org", "@type": "Dataset",
+             "name": f"「{qtext}」 AI 6곳 답변 비교 (GenRank.com 한국어 인덱스, {snap['week_start']})",
+             "description": desc, "url": canonical, "isBasedOn": gr_question_url(gr_slug), "inLanguage": "ko",
+             "temporalCoverage": snap["week_start"], "license": GEN + "/terms#data-license",
+             "distribution": {"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": BASE + "/data/snapshot.json"}},
+            {"@context": "https://schema.org", "@type": "BreadcrumbList",
+             "itemListElement": [
+                 {"@type": "ListItem", "position": 1, "name": "AI 사장님 레이더", "item": BASE + "/"},
+                 {"@type": "ListItem", "position": 2, "name": c["label"], "item": f"{BASE}/{page}/"},
+                 {"@type": "ListItem", "position": 3, "name": qtext, "item": canonical}]},
+            {"@context": "https://schema.org", "@type": "FAQPage",
+             "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faq]},
+        ]
+        stats = (
+            f'<div><small>답한 AI</small><strong>{len(answers)}곳</strong><span>모델 6곳 기준</span></div>'
+            f'<div><small>질문 유형</small><strong>{esc(intent_ko)}</strong><span>GenRank 질문 점수 {qq.get("score", 0)}</span></div>'
+            f'<div><small>가장 많이 꼽힌 곳</small><strong>{esc(top_ents[0]) if top_ents else "—"}</strong><span>{agg_sorted[0][1]["count"] if agg_sorted else 0}개 AI 답변에 등장</span></div>'
+            f'<div><small>지역 되묻기</small><strong>{len(ask_models)}곳</strong><span>{", ".join(ask_models) if ask_models else "없음"}</span></div>'
+        )
+        if agg_sorted:
+            max_c = agg_sorted[0][1]["count"] or 1
+            ent_rows = "".join(
+                f'<tr{" class=\"is-self\"" if i == 0 else ""}><td class="tt-rank">{i + 1}</td>'
+                f'<td class="tt-name">{brand_name_html(n, 2, "brand-int")}</td>'
+                f'<td class="tt-score"><b>{rec["count"]}</b>개 AI</td>'
+                f'<td class="tt-delta">{esc(", ".join(rec["models"]))}</td>'
+                f'<td class="tt-bar"><span><i style="width:{max(8, round(rec["count"] / max_c * 100))}%"></i></span></td></tr>'
+                for i, (n, rec) in enumerate(agg_sorted[:8])
+            )
+            leaders_block = (
+                '<section class="seo-section" aria-labelledby="leadTitle"><div class="wrap">'
+                f'<h2 id="leadTitle">「{esc(qtext)}」에서 AI 6곳이 가장 많이 꼽은 곳</h2>'
+                '<div class="top-table-wrap"><table class="top-table">'
+                '<thead><tr><th scope="col">순위</th><th scope="col">꼽힌 곳</th><th scope="col">꼽은 AI 수</th><th scope="col">꼽은 AI</th><th scope="col">비중</th></tr></thead>'
+                f'<tbody>{ent_rows}</tbody></table></div>'
+                '<p class="footnote">GenRank 질문 결과 응답의 ‘꼽은 곳’ 목록을 AI별로 한 번씩 집계했습니다(답변당 중복 제외).</p>'
+                '</div></section>'
+            )
+        else:
+            leaders_block = (
+                '<section class="seo-section" aria-labelledby="leadTitle"><div class="wrap">'
+                f'<h2 id="leadTitle">「{esc(qtext)}」에서 AI가 꼽은 곳</h2>'
+                '<p class="p-desc">이 질문의 AI 답변에서는 특정 업체가 뚜렷하게 꼽히지 않았습니다. '
+                + (f"대신 {', '.join(ask_models)}가 지역을 되물었습니다." if ask_models else "답변 요약은 아래에서 확인하세요.") + '</p>'
+                '</div></section>'
+            )
+        answers_block = (
+            '<section class="seo-section" aria-labelledby="ansTitle"><div class="wrap">'
+            f'<h2 id="ansTitle">「{esc(qtext)}」 AI 6곳 실제 답변</h2>'
+            + ('<div class="insight">' + ", ".join(f"<b>{esc(a)}</b>" for a in ask_models)
+               + '가 “어느 지역에서 찾으세요?”라고 되물었습니다. 지역명 없는 질문에서는 AI가 추천을 미룹니다.</div>' if ask_models else "")
+            + '<div class="ans-grid">' + "".join(answer_card_html(a) for a in answers) + '</div>'
+            '<p class="footnote">GenRank 질문 결과(<code>/questions/{esc(gr_slug)}/results</code>) 응답을 780자 이내로 요약한 것입니다. '
+            + gr_link(gr_question_url(gr_slug), f"GenRank.com 「{qtext}」 결과 원문") + '</p>'
+            '</div></section>'
+        )
+        gr_links = [gr_link(gr_question_url(gr_slug), f"GenRank.com 질문 /q/{gr_slug} 원문"),
+                    gr_link(gr_cat_url(c), f"GenRank.com ‘{c['name']}’ 카테고리 원문")]
+        if has_regional(c):
+            gr_links.append(gr_link(gr_cat_region_url(c), f"GenRank.com 제주 {c['name']} 지역 결과 원문"))
+        lead_txt = (f"GenRank.com 한국어 인덱스의 질문 「{qtext}」에 ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭이 "
+                    f"<b>{len(answers)}개 답변</b>으로 응답했습니다. "
+                    + (f"가장 많이 꼽힌 곳은 <b>{esc(top_ents[0])}</b>({agg_sorted[0][1]['count']}개 AI)입니다. " if top_ents else "")
+                    + (f"{', '.join(ask_models)}는 지역을 되물었습니다." if ask_models else ""))
+
+    faq_visible = "".join(
+        f'<details class="faq-item"><summary><strong>{esc(f["q"])}</strong></summary><p>{esc(f["a"])}</p></details>'
+        for f in faq
+    )
+    gr_block = (
+        '<section class="seo-section" aria-labelledby="grTitle"><div class="wrap">'
+        '<h2 id="grTitle">GenRank.com 원문 딥링크</h2>'
+        f'<p class="seo-cta-line">{" ".join(gr_links)}</p>'
+        f'<p class="footnote">수치는 <code>data/snapshot.json</code> 정적 스냅샷({esc(snap["week_start"])} 회차 · 방법론 v{esc(snap["methodology_version"])})에서 계산했습니다. 모든 데이터 출처: GenRank.com.</p>'
+        '</div></section>'
+    )
+    rel_links = [f'<a class="btn btn-line btn-sm" href="../../{page}/">{esc(c["label"])} 리포트 →</a>',
+                 '<a class="btn btn-line btn-sm" href="../../">전체 대시보드</a>']
+    for bslug, bname in BRAND_PAGES_BY_CAT.get(key, []):
+        rel_links.append(f'<a class="btn btn-line btn-sm" href="../../brand/{bslug}/">{esc(bname)} 브랜드 리포트 →</a>')
+    for other, _gr in Q_PAGES_BY_CAT.get(key, []):
+        if other != slug:
+            rel_links.append(f'<a class="btn btn-line btn-sm" href="../../q/{other}/">질문 리포트 /q/{esc(other)} →</a>')
+
+    body = f"""{head_block(title, desc, canonical, BASE + '/assets/og-image.png', jsonld, 2, og_type="article")}
+<body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+{ticker_html(2)}
+{header_html(2)}
+{subnav_html(2, "")}
+  <main id="main">
+    <section class="seo-hero">
+      <div class="wrap">
+        <p class="crumbs"><a class="back-link" href="../../{page}/">← {icon_svg(key, 'ico')} {esc(c['label'])} 리포트로 돌아가기</a> <span aria-hidden="true">·</span> <a href="../../">전체 대시보드</a></p>
+        <p class="eyebrow"><span>질문별 AI 답변 리포트</span><span>{esc(c['label'])}</span><span>{esc(snap['week_start'])} 회차 · 방법론 v{esc(snap['methodology_version'])}</span></p>
+        <h1>「{esc(qtext)}」 — AI 6곳은 실제로 뭐라고 답했나</h1>
+        <p class="lead">{lead_txt}</p>
+        <div class="seo-stats">{stats}</div>
+        <p class="seo-cta-line"><a class="btn btn-primary" href="../../#cat={esc(key)}&amp;tab=report">이 업종 처방전·실제 답변 보기 →</a> <a class="btn btn-ghost" href="../../#diagnose">우리 가게 준비도 진단</a></p>
+      </div>
+    </section>
+{leaders_block}
+{answers_block}
+{gr_block}
+    <section class="seo-section" aria-labelledby="faqTitle"><div class="wrap">
+      <h2 id="faqTitle">자주 묻는 질문</h2>
+      <div class="faq-list">{faq_visible}</div>
+    </div></section>
+    <section class="seo-section" aria-labelledby="navTitle"><div class="wrap">
+      <h2 id="navTitle">관련 리포트</h2>
+      <p class="seo-cta-line">{''.join(rel_links)}</p>
+      <p class="footnote">질문 원문 slug: <code>{esc(gr_slug)}</code> · 브랜드별 리포트도 함께 보세요.</p>
+    </div></section>
+  </main>
+{footer_html(2)}
+</body>
+</html>
+"""
+    out_dir = ROOT / "q" / slug
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "index.html").write_text(body, encoding="utf-8")
+    return len(body)
+
+
+# =====================================================================
 # sitemap / robots
 # =====================================================================
 def write_sitemap_robots():
     urls = [(BASE + "/", "1.0", "weekly")]
     urls += [(f"{BASE}/{s}/", "0.8", "weekly") for s, _ in CAT_PAGES]
     urls.append((BASE + "/jeju/", "0.8", "weekly"))
+    urls += [(f"{BASE}/brand/{s}/", "0.7", "weekly") for s, _k, _n in BRAND_PAGES]
+    urls += [(f"{BASE}/q/{s}/", "0.7", "weekly") for s, _k, _g in QUESTION_PAGES]
     lastmod = str(snap.get("generated_at", ""))[:10] or "2026-12-31"
     items = "".join(
         f"  <url>\n    <loc>{u}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>{cf}</changefreq>\n    <priority>{p}</priority>\n  </url>\n"
@@ -1952,12 +2761,19 @@ def main():
     for slug, key in CAT_PAGES:
         sizes[f"{slug}/index.html"] = write_category_page(slug, CAT_BY_KEY[key])
     sizes["jeju/index.html"] = write_jeju_page()
+    for slug, key, name in BRAND_PAGES:
+        sizes[f"brand/{slug}/index.html"] = write_brand_page(slug, key, name)
+    for slug, key, gr_slug in QUESTION_PAGES:
+        sizes[f"q/{slug}/index.html"] = write_question_page(slug, key, gr_slug)
     write_sitemap_robots()
     print("built:")
     for k, v in sizes.items():
-        print(f"  {k:24s} {v / 1024:8.1f} KB")
+        print(f"  {k:36s} {v / 1024:8.1f} KB")
     # sanity: no loading placeholder
-    for p in [ROOT / "index.html"] + [ROOT / s / "index.html" for s, _ in CAT_PAGES] + [ROOT / "jeju" / "index.html"]:
+    pages = [ROOT / "index.html"] + [ROOT / s / "index.html" for s, _ in CAT_PAGES] + [ROOT / "jeju" / "index.html"]
+    pages += [ROOT / "brand" / s / "index.html" for s, _k, _n in BRAND_PAGES]
+    pages += [ROOT / "q" / s / "index.html" for s, _k, _g in QUESTION_PAGES]
+    for p in pages:
         txt = p.read_text(encoding="utf-8")
         if "불러오는 중" in txt:
             print(f"WARN: '불러오는 중' found in {p}", file=sys.stderr)
