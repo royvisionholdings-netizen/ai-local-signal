@@ -2,17 +2,34 @@
 
 > **“우리 업종·우리 동네에서 AI 6곳(ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭)은 누굴 먼저 추천할까? 왜 그 가게일까?”**
 
-GenRank.com 개발 트랙 공모전(참가번호 1167) 출품용 **정적 웹 프로토타입 v2**입니다.
+GenRank.com 개발 트랙 공모전(참가번호 1167) 출품용 **정적 웹 프로토타입 v3**입니다.
 순위표만 보여 주는 대시보드가 아니라, 동네 사장님이 **3분 안에 우리 가게의 AI 노출 상태를 진단하고 오늘 할 일을 갖고 나가도록** 만든 흐름입니다.
+
+### 화면 미리보기 (v3)
+
+| PC 화면 (1440×900) | 모바일 화면 (390×844) |
+|---|---|
+| ![PC 화면](assets/preview-pc.png) | ![모바일 화면](assets/preview-mobile.png) |
+
+> 위 이미지는 실제 v3 정적 페이지(`index.html`)를 Chromium(Playwright)으로 캡처한 것입니다. 첫 화면(스크롤 전)에 **「이번 주 놀라운 발견 3가지」** 데이터 스트립과 **예시 상태(60/100점)로 미리 계산된 진단기**가 함께 보입니다.
 
 | 도구 | 하는 일 |
 |---|---|
-| **00 AI 추천 준비도 진단기 (0~100점)** | Hero 바로 아래 핵심 도구. 업종·지역(전국/제주)을 고르고 GenRank 실제 인용 출처·편차 수치에 근거한 6문항에 예/아니오로 답하면 실시간으로 0~100점 + 놓치고 있는 핵심 가중치 TOP 3 + 오늘 실행할 처방전 요약(복사·PDF 인쇄)이 계산됩니다 |
+| **00 AI 추천 준비도 진단기 (0~100점)** | Hero 바로 아래 핵심 도구. 첫 화면에는 핵심 3문항 예/3문항 아니오 예시 상태(**60/100점**, `예시 상태로 미리 계산됨` 배지)로 미리 계산되어 있습니다. 업종·지역(전국/제주)을 고르고 6문항에 예/아니오로 답하면 실시간으로 0~100점 + 놓치고 있는 핵심 가중치 TOP 3 + 오늘 실행할 처방전 요약(복사·PDF 인쇄)이 계산되고, 6문항 응답 점수는 `localStorage`에 기록되어 다음 방문 때 **지난 진단 대비 점수 변화(예: 지난주 43점 → 오늘 60점, +17점)**를 「다시 찾을 이유 · 내 가게 기록」 위젯에 보여 줍니다 |
 | **01 AI 1위 맞히기 퀴즈** | 선택한 업종(또는 제주 우리 동네)에서 AI 6곳이 가장 많이 꼽은 1위를 먼저 예측 → 정답·순위표·지난주 대비 변동 확인 → 점수·연속 정답 기록, 공유 문구 복사 |
 | **02 온도차 매트릭스** | 같은 업종인데 AI 6곳이 각각 누굴 먼저 말하는지 히트맵으로 비교. “AI별 1위”, “가장 큰 온도차”, “이번 주 최고 상승” 자동 인사이트 |
 | **03 인용 출처 & 사장님 처방전** | AI가 실제로 근거로 삼은 출처 도메인 TOP 8과 인용된 대표 페이지, 출처 유형 비중, 데이터에서 자동 생성한 실행 체크리스트(진행률 저장), AI 6곳의 실제 답변 비교(제주 지역 답변 포함) |
 
 **모든 데이터의 출처: [GenRank.com](https://www.genrank.com) — 한국어 인덱스(`language=ko`), API v2.**
+
+### v3 업그레이드 요약 (2차 재심사 39.9/80 → 남은 감점 6가지 해결)
+
+1. **첫 화면 「이번 주 놀라운 발견 3가지」 데이터 스트립** — Hero를 컴팩트하게 압축해 스크롤 전 첫 화면에 전국 × 지역 × 출처를 교차 결합해야 보이는 발견 3가지를 바로 노출합니다: ① **전국 vs 제주 대반전** — 전국 카페 1위 `컴포즈커피`(196.2점) vs 제주 128곳 혼전, 1위 `커피 템플`도 33.3%(8/24)뿐 ② **AI 6곳 4.75배 편차** — 스터디카페 `Jaksim Study Cafe`, Gemini 95.0% vs 네이버 AI 탭 20.0% ③ **전 업종 단일 출처 지배** — `blog.naver.com`이 8개 업종 전부 인용 1위, 카페 인용률 89.6%(43/48). 각 카드 옆에 `GenRank.com … 원문 ↗` 링크를 직접 붙였고, 수치는 모두 `data/snapshot.json`에서 계산하므로 회차가 갱신되면 문장과 숫자도 함께 바뀝니다.
+2. **진단기 예시 상태 프리필 + 「다시 찾을 이유 · 내 가게 기록」** — 첫 화면(원시 HTML)부터 6문항 중 핵심 3문항 `예` / 3문항 `아니오` 샘플 상태로 계산해 **`60/100점 · 절반은 준비됨`**이 미리 채워져 있습니다(`예시 상태로 미리 계산됨 · 클릭해서 내 가게로 바꾸기` 배지 표시). 버튼을 누르는 즉시 내 답변(`localStorage`)으로 바뀌고, 6문항을 모두 답하면 그날 점수가 기록되어 다음 방문 때 **`지난 진단 43점 → 오늘 60점, +17점`** 같은 점수 변화와 최근 기록 목록을 보여 줍니다.
+3. **GenRank.com 자동 주간 갱신 + 행별 원문 링크** — [`.github/workflows/weekly-refresh.yml`](.github/workflows/weekly-refresh.yml)이 매주 월요일 09:00 KST(UTC 00:00, cron `0 0 * * 1`) 자동 실행 + `workflow_dispatch` 수동 실행으로 `scripts/fetch_data.py` → `scripts/build_pages.py` → 변경 시 자동 커밋·푸시(`data/snapshot.json` + 정적 HTML + `sitemap.xml`)를 수행합니다. `secrets.GENRANK_API_KEY`가 없으면 API를 부르지 않고 안전하게 건너뜁니다. 온도차 매트릭스 각 행, 퀴즈 TOP 5 각 행, 업종별 TOP 10 표·제주 지역 표의 각 행에 **`GenRank 원문 ↗`** 링크를 명시적으로 붙였습니다.
+4. **디자인·만듦새 — PC·모바일 스크린샷 갤러리** — `assets/preview-pc.png`(1440×900, 2x)와 `assets/preview-mobile.png`(390×844, 2x)를 저장소에 커밋하고 위 README 갤러리에 직접 임베드했습니다. `assets/og-image.png`(1200×630) OG/Twitter 카드는 그대로 유지합니다.
+5. **안정성 — 느린 응답·장애 대응** — `app.js`의 `snapshot.json` fetch에 **`AbortController` 6초 타임아웃**, **2초 이상 느리면 안내 배너**(`#dataSlow`), 손상된 JSON·빈 데이터 가드, **`다시 시도`** 버튼(`#dataRetry`)을 구현했습니다. 실패해도 정적 프리렌더 본문과 예시 진단기는 그대로 보입니다.
+6. **소셜 소개 글 초안** — 스레드(반말·사진 1장) / X(존댓말·260자 이내) 초안을 `downloads/genrank-social-post-20261231.txt`에 저장했습니다(발행은 사용자 확인 후).
 
 ### v2 업그레이드 요약 (예선 1차 감점 5가지 해결)
 
@@ -111,12 +128,15 @@ data/snapshot.json
    └─ regional  : (제주 대상 4개 업종) 지역 질문 · 4주 집계 리더보드 · 모델별 1위 · 응답 요약
 ```
 
-### 생성 파일 구조 (v2)
+### 생성 파일 구조 (v3)
 ```
-index.html                 메인 대시보드 (진단기 + 8개 업종 전체 프리렌더)
-cafe/ … nail/ index.html   업종별 SEO 랜딩 (8개)
+index.html                 메인 대시보드 (발견 3가지 + 예시 진단기 + 8개 업종 전체 프리렌더)
+cafe/ … nail/ index.html   업종별 SEO 랜딩 (8개, TOP 10 표에 행별 GenRank 원문 링크)
 jeju/index.html            제주 전용 SEO 랜딩
 assets/og-image.png        1200×630 OG/Twitter 카드
+assets/preview-pc.png      1440×900 (2x) PC 미리보기 — README 갤러리 임베드
+assets/preview-mobile.png  390×844 (2x) 모바일 미리보기 — README 갤러리 임베드
+.github/workflows/weekly-refresh.yml  매주 월요일 09:00 KST 자동 갱신 + 수동 실행
 sitemap.xml · robots.txt
 styles.css · app.js · data/snapshot.json
 scripts/fetch_data.py · scripts/build_pages.py · scripts/make_og.py
@@ -138,7 +158,8 @@ python3 -m http.server 8000
 
 - 외부 CDN·폰트·라이브러리 의존성 **0** (순수 HTML/CSS/Vanilla JS + 로컬 `snapshot.json`).
 - **JS 없이도 본문 데이터가 그대로 보입니다.** JS는 진단기 계산·퀴즈·업종/지역/탭 전환·체크리스트 저장·복사/인쇄만 담당합니다.
-- 퀴즈 기록·처방전 체크·진단 답변·마지막 선택은 `localStorage`에 저장됩니다.
+- 퀴즈 기록·처방전 체크·진단 답변·진단 점수 기록(`radar_diag_hist_v1`)·마지막 선택은 `localStorage`에 저장됩니다.
+- `app.js`는 `snapshot.json`을 `AbortController` 6초 타임아웃으로 읽고, 2초 이상 느리면 `#dataSlow` 안내를 띄우며, 실패·손상 JSON·빈 데이터에는 안내 배너와 **다시 시도**(`#dataRetry`)를 보여 줍니다.
 - 딥링크: `#cat=places-cafes&tab=report&region=jeju`, `#diagnose`.
 
 ---
@@ -151,11 +172,31 @@ git add -A && git commit -m "…" && git push origin main
 ```
 
 - 배포 전 확인: `data/snapshot.json`, 프리렌더된 `index.html`·`cafe/`…`jeju/`·`styles.css`·`app.js`·`assets/og-image.png`·`sitemap.xml`·`robots.txt`. `.cache/`·`.env`·`.cacheqa_extra.py`는 올리지 마세요.
-- 검증 예: `curl -s https://royvisionholdings-netizen.github.io/ai-local-signal/ | grep -c "불러오는 중"` → 0, 안에 `컴포즈커피`·`196.2`·`커피 템플`·`blog.naver.com`·`89.6%`·`genrank.com/` 포함.
+- 검증 예: `curl -s https://royvisionholdings-netizen.github.io/ai-local-signal/ | grep -c "불러오는 중"` → 0, 안에 `놀라운 발견`·`60/100`·`컴포즈커피`·`196.2`·`커피 템플`·`Jaksim`·`blog.naver.com`·`89.6%`·`genrank.com/` 포함. `assets/preview-mobile.png` HTTP 200.
+
+### 자동 주간 갱신 (GitHub Actions)
+
+`.github/workflows/weekly-refresh.yml`이 GenRank.com API v2에서 새 회차를 받아 정적 페이지까지 자동으로 다시 만듭니다.
+
+- **일정**: 매주 월요일 09:00 KST (= UTC 월요일 00:00, `cron: "0 0 * * 1"`) + GitHub Actions 화면의 **Run workflow**(`workflow_dispatch`) 수동 실행.
+- **흐름**: `Checkout` → `setup-python 3.12` → `secrets.GENRANK_API_KEY` 확인 → `python3 scripts/fetch_data.py`(새 `data/snapshot.json`) → `python3 scripts/build_pages.py`(정적 HTML·`sitemap.xml` 재생성) → 변경이 있으면 `github-actions[bot]`이 `data/snapshot.json` + 정적 HTML + `sitemap.xml`을 자동 커밋·푸시 → GitHub Pages 자동 배포.
+- **키 미설정 시 안전 스킵**: 저장소 `Settings → Secrets and variables → Actions`에 `GENRANK_API_KEY`가 없으면 API를 호출하지 않고 `has_key=false`로 조용히 종료합니다(워크플로 실패 아님).
+- `fetch_data.py`는 CI의 새 체크아웃에서 `.cache/`가 비어 있으므로 API를 새로 호출합니다(1회 약 41요청 · 쿼터 환산 약 51건, 개발 트랙 하루 1,000건 이내).
 
 ---
 
-## 7. QA 기록 (v2, 2026-12-31)
+## 7. QA 기록 (v3 → v2, 2026-12-31)
+
+### v3 추가 검수 (로컬 Playwright Chromium, 2026-12-31)
+
+- **예시 진단 상태**: localStorage가 빈 첫 방문에서 원시 HTML·JS 모두 `60/100점 · 절반은 준비됨`, 6문항 `[예, 아니오, 예, 아니오, 예, 아니오]`, `예시 상태로 미리 계산됨 · 클릭해서 내 가게로 바꾸기` 배지 표시 확인.
+- **내 답변 전환·기록**: 문항 버튼 클릭 즉시 배지가 사라지고 점수 재계산(60 → 75 → 60), 6문항 응답 시 `localStorage`(`radar_diag_hist_v1`)에 오늘 기록 저장. 이전 날짜 43점 기록을 심어 둔 상태에서 60점으로 답하면 **`지난 진단 43점 → 오늘 60점, +17점`** 비교 카드와 최근 기록 목록이 표시됨. 업종을 바꾸면 그 업종의 예시 상태(예: 미용실 전국 61점)가 배지와 함께 표시되고, 돌아오면 내 기록(60점)이 유지됨.
+- **첫 화면 노출**: PC 1440×900에서 `.discoveries`(발견 스트립)가 y=382~589px(뷰포트 안), 모바일 390×844에서 y=398~660px(뷰포트 안)로 스크롤 전 첫 화면에 완전히 보임. 가로 오버플로 PC·모바일·매트릭스 0건.
+- **행별 원문 링크**: 매트릭스 각 행 10/10개, 퀴즈 TOP 5 각 행 5/5개, 업종별 TOP 10 표(카페 18행=전국 10+제주 8) 18/18개에 `GenRank 원문 ↗` 링크 확인.
+- **안정성**: `snapshot.json` 차단 시 안내 배너 + 정적 데이터·예시 진단기 유지 → `다시 시도`로 정상 복귀. 손상 JSON(`{broken`) → `손상된 스냅샷 JSON` 안내. 3초 지연 응답 → 2초 시점에 느린 응답 배너 표시 후 완료 시 자동 숨김. 6초 초과 → `AbortController`로 중단되고 `응답이 6초를 넘어 요청을 멈췄어요` 안내 표시. 콘솔 에러 0건(의도한 차단 테스트 제외).
+- 원격 라이브 검증 스크린샷: `downloads/genrank-radar-v3-live-20261231.png`
+
+### v2 검수 (2026-12-31)
 
 - **로컬 Playwright(Chromium) 검수**: 콘솔 에러 0건, 페이지 에러 0건, 실패 요청 0건, PC 1440 · 모바일 390 가로 오버플로 0건(하위 9개 페이지 포함).
 - 진단기: 6문항 모두 예 → 100점, 일부 예/아니오 → 부분 점수·TOP 3 누락 가중치 갱신, 업종/지역 변경 시 문항·가중치 재계산, 처방전 복사·인쇄(`window.print`) 호출 확인.
@@ -179,6 +220,7 @@ git add -A && git commit -m "…" && git push origin main
 - 주 1회 갱신되는 한국어 인덱스 스냅샷(수집일 2026-12-31, 최신 완료 회차 2026-12-27)입니다. 중간에 수치가 바뀌지 않습니다.
 - 제주 지역 집계는 자체 합산이며, 지역별 인용 출처·AI별 가중 순위는 API에서 제공하지 않아 전국 기준으로 표기합니다.
 - 진단기 점수는 공모전 출품용 자체 진단 지표이며 GenRank.com 공식 점수가 아닙니다(가중치 산정 근거를 문항마다 표시).
+- 데이터 갱신: `.github/workflows/weekly-refresh.yml`로 매주 월요일 09:00 KST 자동 갱신(시크릿 `GENRANK_API_KEY` 설정 시).
 - 다음 단계: 제주 지역 사장님 대상 피드백 반영 → 업종 확장 → 진단 결과 공유 카드 이미지.
 
 ---

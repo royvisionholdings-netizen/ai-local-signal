@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-AI 사장님 레이더 v2 — 정적 프리렌더(SSR-style) 빌드 스크립트
+AI 사장님 레이더 v3 — 정적 프리렌더(SSR-style) 빌드 스크립트
 ================================================================
 `data/snapshot.json` 을 읽어 JS 없이도(curl 만으로도) 모든 GenRank 데이터가
 그대로 읽히는 정적 HTML 을 만든다.
@@ -273,7 +273,7 @@ def header_html(depth: int) -> str:
         </svg>
         <span class="brand-text">
           <strong>AI 사장님 레이더</strong>
-          <span>AI LOCAL SIGNAL · v2</span>
+          <span>AI LOCAL SIGNAL · v3</span>
         </span>
       </a>
       <div class="head-right">
@@ -306,7 +306,7 @@ def footer_html(depth: int) -> str:
     return f"""  <footer class="site-foot">
     <div class="wrap foot-grid">
       <div>
-        <div class="foot-brand">AI 사장님 레이더 <span>AI Local Signal v2</span></div>
+        <div class="foot-brand">AI 사장님 레이더 <span>AI Local Signal v3</span></div>
         <p>동네 사장님이 “왜 AI는 우리 가게 대신 경쟁사만 추천할까?”를 데이터로 확인하고, 오늘 바로 할 일을 찾도록 만든 정적 웹 프로토타입입니다. GenRank.com 개발 트랙 공모전 출품작(참가번호 1167).</p>
       </div>
       <div>
@@ -325,7 +325,7 @@ def footer_html(depth: int) -> str:
       </div>
     </div>
     <div class="wrap foot-base">
-      <span>© 2026 AI 사장님 레이더 · Prototype v2 · <a href="{home}">홈</a></span>
+      <span>© 2026 AI 사장님 레이더 · Prototype v3 · <a href="{home}">홈</a></span>
       <span>Source: GenRank.com · Data collected {esc(collected)} · 방법론 v{esc(snap['methodology_version'])}</span>
     </div>
   </footer>"""
@@ -470,9 +470,11 @@ def quiz_html(c, region: str) -> str:
     if region == "jeju":
         L = qd["leaders"]
         max_m = max(x["mentions"] for x in L) or 1
+        board_raw = (f'<a class="board-raw" href="{esc(gr_cat_region_url(c))}" target="_blank" rel="noopener noreferrer">'
+                     'GenRank 원문 <span aria-hidden="true">↗</span></a>')
         rows = "".join(
             f'<div class="board-row{" top" if i == 0 else ""}"><span class="b-rank">{i + 1}</span>'
-            f'<div class="b-main"><span class="b-name">{esc(l["name"])}</span></div>'
+            f'<div class="b-main"><span class="b-name">{esc(l["name"])}</span>{board_raw}</div>'
             f'<span class="b-val">{l["mentions"]}/{l["trials"]}회 · {l["rate"]}%</span>'
             f'<div class="b-bar"><i style="width:{max(6, round(l["mentions"] / max_m * 100))}%"></i></div></div>'
             for i, l in enumerate(L)
@@ -490,7 +492,9 @@ def quiz_html(c, region: str) -> str:
         max_s = top[0]["score"] or 1
         rows = "".join(
             f'<div class="board-row{" top" if i == 0 else ""}"><span class="b-rank">{t["rank"]}</span>'
-            f'<div class="b-main"><span class="b-name">{esc(t["name"])}</span>{delta_chip(t.get("delta"), t.get("previous_rank"))}</div>'
+            f'<div class="b-main"><span class="b-name">{esc(t["name"])}</span>{delta_chip(t.get("delta"), t.get("previous_rank"))}'
+            f'<a class="board-raw" href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer">'
+            'GenRank 원문 <span aria-hidden="true">↗</span></a></div>'
             f'<span class="b-val">{esc(one(t["score"]))}점</span>'
             f'<div class="b-bar"><i style="width:{max(6, round(t["score"] / max_s * 100))}%"></i></div></div>'
             for i, t in enumerate(top)
@@ -652,10 +656,19 @@ def matrix_html(c, region: str) -> str:
     for ri, r in enumerate(mm["rows"]):
         rank_html = (ri + 1) if region == "jeju" else r["rank"]
         extra = ""
+        src = None
         if region != "jeju":
             src = next((t for t in c["rankings"]["top"] if t["rank"] == r["rank"]), None)
             if src:
                 extra = delta_chip(src.get("delta"), src.get("previous_rank"), True)
+        if region == "jeju":
+            raw_href, raw_title = gr_cat_region_url(c), "GenRank.com 제주 지역 질문 결과 원문"
+        elif src:
+            raw_href, raw_title = gr_entity_url(src.get("slug") or r["name"]), f"GenRank.com ‘{r['name']}’ 업체 원문"
+        else:
+            raw_href, raw_title = gr_cat_url(c), f"GenRank.com ‘{c['name']}’ 순위 원문"
+        raw_link = (f'<a class="row-raw" href="{esc(raw_href)}" target="_blank" rel="noopener noreferrer" '
+                    f'title="{esc(raw_title)}">GenRank 원문 <span aria-hidden="true">↗</span></a>')
         cells_html = []
         for x in r["cells"]:
             p = x["pct"] if x["pct"] is not None else 0
@@ -667,7 +680,7 @@ def matrix_html(c, region: str) -> str:
             )
         body_rows.append(
             f'<tr><th class="rowh" scope="row"><div class="rh"><span class="rh-rank">{rank_html}</span>'
-            f'<div class="rh-body"><span class="rh-name">{esc(r["name"])}</span>{extra}</div></div></th>'
+            f'<div class="rh-body"><span class="rh-name">{esc(r["name"])}</span>{extra}{raw_link}</div></div></th>'
             + "".join(cells_html) + '</tr>'
         )
     table_body = '<tbody>' + "".join(body_rows) + '</tbody>'
@@ -1159,7 +1172,20 @@ def diag_profile(c, region: str) -> dict:
         "sourceLine": (f'기준: GenRank.com API v2 · {snap["week_start"]} 회차 · 방법론 v{snap["methodology_version"]} · '
                        + gr_link(gr_cat_url(c), "업종 원문")),
         "questions": qs,
+        "sample": sample_answers(qs),
     }
+
+
+def sample_answers(qs: list) -> dict:
+    """첫 화면용 현실적인 예시 상태 — 가중치가 가장 큰 핵심 3문항 '예', 나머지 3문항 '아니오'.
+
+    기본 화면(카페·베이커리 · 전국)에서는 26 + 16 + 18 = 60/100점이 되어
+    '절반은 준비됨' 등급이 그대로 계산된다. 사용자가 버튼을 누르면 이 예시는
+    즉시 내 답변(localStorage)으로 바뀐다.
+    """
+    top3 = sorted(qs, key=lambda x: -x["weight"])[:3]
+    top_ids = {x["id"] for x in top3}
+    return {qq["id"]: ("yes" if qq["id"] in top_ids else "no") for qq in qs}
 
 
 def diag_profiles() -> dict:
@@ -1205,7 +1231,6 @@ def diag_questions_html(profile: dict, answers: dict | None = None) -> str:
 
 def diag_result_html(profile: dict, answers: dict | None = None) -> dict:
     answers = answers or {}
-    scored = [qq for qq in profile["questions"] if qq["id"] in ("yes", "no")]
     answered = sum(1 for qq in profile["questions"] if answers.get(qq["id"]) in ("yes", "no"))
     yes_w = sum(qq["weight"] for qq in profile["questions"] if answers.get(qq["id"]) == "yes")
     ans_w = sum(qq["weight"] for qq in profile["questions"] if answers.get(qq["id"]) in ("yes", "no"))
@@ -1223,7 +1248,13 @@ def diag_result_html(profile: dict, answers: dict | None = None) -> dict:
     }
 
 
-def diag_result_inner(profile: dict, answers: dict | None = None) -> str:
+def diag_sample_badge(score) -> str:
+    score_txt = "—" if score is None else str(score)
+    return (f'<div class="diag-sample-badge" id="diagSampleBadge">'
+            f'예시 상태로 미리 계산됨 · 클릭해서 내 가게로 바꾸기 <em>({score_txt}/100점)</em></div>')
+
+
+def diag_result_inner(profile: dict, answers: dict | None = None, is_sample: bool = False) -> str:
     res = diag_result_html(profile, answers)
     score = res["score"]
     score_txt = "—" if score is None else str(score)
@@ -1233,7 +1264,9 @@ def diag_result_inner(profile: dict, answers: dict | None = None) -> str:
         f'<p>{esc(qq["todo"])}</p></li>'
         for qq in res["top3"]
     )
+    badge = diag_sample_badge(score) if is_sample else ""
     return (
+        f'{badge}'
         f'<div class="diag-score"><span class="ds-num" id="diagScore">{score_txt}</span><span class="ds-unit">/ 100점</span></div>'
         f'<div class="ds-bar"><i id="diagBar" style="width:{bar}%"></i></div>'
         f'<p class="ds-grade" id="diagGrade">{esc(res["grade"])}</p>'
@@ -1243,10 +1276,23 @@ def diag_result_inner(profile: dict, answers: dict | None = None) -> str:
     )
 
 
+def diag_history_static_html() -> str:
+    """localStorage 기록이 없을 때의 정적 HTML(예시 표시). JS 가 실제 기록으로 바꿔 렌더링한다."""
+    return (
+        '<h3 id="diagHistoryTitle">다시 찾을 이유 · 내 가게 기록</h3>'
+        '<p class="dh-lead">6문항에 모두 답하면 오늘 점수가 이 브라우저에 기록됩니다. 다음에 다시 진단하면 <b>점수 변화</b>가 여기에 쌓여요.</p>'
+        '<div class="dh-compare is-example" aria-label="예시 기록">'
+        '<span class="dh-prev">지난주 <b>43점</b></span><span class="dh-arrow" aria-hidden="true">→</span>'
+        '<span class="dh-now">오늘 <b>60점</b></span><span class="dh-delta up">+17점</span></div>'
+        '<p class="dh-note">예시 표시 — 아직 내 기록은 없어요. GenRank 데이터는 매주 월요일 오전 자동 갱신됩니다.</p>'
+    )
+
+
 def diag_section_html() -> str:
     profiles = diag_profiles()
     first = CATS[0]
     prof = profiles[f"{first['key']}|national"]
+    sample = prof.get("sample") or {}
     cat_opts = "".join(
         f'<option value="{esc(c["key"])}"{" selected" if c["key"] == first["key"] else ""}>{esc(c["label"])}</option>'
         for c in CATS
@@ -1273,15 +1319,16 @@ def diag_section_html() -> str:
               </label>
             </div>
             <p class="diag-note" id="diagNote">{esc(prof["note"])}</p>
-            <ol class="diag-qs" id="diagQs">{diag_questions_html(prof, {})}</ol>
+            <ol class="diag-qs" id="diagQs">{diag_questions_html(prof, sample)}</ol>
             <p class="diag-footnote">각 문항의 가중치는 이 업종의 GenRank 실제 지표(출처 비중·AI별 언급률 온도차·인용률·지역 언급 여유)를 6문항 합계 100%로 정규화한 값입니다. 답변은 이 브라우저에만 저장됩니다.</p>
           </div>
           <aside class="diag-result" id="diagResult" aria-live="polite">
-            <div class="diag-result-inner" id="diagResultInner">{diag_result_inner(prof, {})}</div>
+            <div class="diag-result-inner" id="diagResultInner">{diag_result_inner(prof, sample, is_sample=True)}</div>
             <div class="diag-actions">
               <button type="button" class="btn btn-primary btn-sm" id="diagCopy">처방전 요약 복사</button>
               <button type="button" class="btn btn-line btn-sm" id="diagPrint">PDF 저장 · 인쇄</button>
             </div>
+            <div class="diag-history" id="diagHistory">{diag_history_static_html()}</div>
           </aside>
         </div>
         <noscript><p class="footnote">진단 점수 계산은 JavaScript로 동작합니다. 스크립트가 꺼져 있어도 아래 모든 GenRank 데이터는 그대로 보입니다.</p></noscript>
@@ -1336,8 +1383,88 @@ def main_faq() -> list:
     ]
 
 
+def discoveries_html() -> str:
+    """첫 화면 데이터 스트립 — 전국 × 지역 × 출처를 교차 결합해야 보이는 발견 3가지.
+
+    모든 숫자는 data/snapshot.json 에서 계산하므로 주간 자동 갱신 후 다시 빌드하면
+    문장과 수치가 함께 최신 회차로 바뀐다. 각 카드 옆에 GenRank.com 원문 링크(원문 ↗)를 붙인다.
+    """
+    cafe = CAT_BY_KEY["places-cafes"]
+    cafe_top = cafe["rankings"]["top"][0]
+    cafe_reg = cafe["regional"]
+    jtop = cafe_reg["leaders"][0]
+    jrate = jtop["rate"]
+    jgap = round(100 - jrate, 1)
+
+    an = cafe["citations"]["answers"]
+    c_cited = sum(a["cited_answers"] for a in an)
+    c_ans = sum(a["answers"] for a in an)
+    c_rate = pct(c_cited, c_ans)
+
+    blog_first = 0
+    for c in CATS:
+        doms = c["citations"].get("domains") or []
+        if doms and doms[0].get("domain") == "blog.naver.com":
+            blog_first += 1
+    n_cats = len(CATS)
+
+    sc = CAT_BY_KEY["places-study-cafes"]
+    mm = matrix_model(sc, "national")
+    row0 = mm["rows"][0]
+    cells = [x for x in row0["cells"] if x["pct"] is not None]
+    hi = max(cells, key=lambda x: x["pct"])
+    lo = min(cells, key=lambda x: x["pct"])
+    if lo["pct"]:
+        ratio_txt = (f"{hi['pct'] / lo['pct']:.2f}").rstrip("0").rstrip(".")
+        ratio_tag = f"AI 6곳 {ratio_txt}배 편차"
+        ratio_sentence = f"같은 1위인데 어느 AI에게 묻느냐에 따라 언급률이 <b>{ratio_txt}배</b> 갈립니다. {esc(lo['alias'])}{josa(lo['alias'], '은')} {lo['mentions']}/{lo['trials']}회뿐."
+    else:
+        ratio_tag = "AI 6곳 편차"
+        ratio_sentence = f"{esc(hi['alias'])} {hi['pct']}% vs {esc(lo['alias'])} {lo['pct']}% — 어느 AI에게 묻느냐에 따라 언급률이 갈립니다."
+    study_q = sc["questions"]["feature_slug"]
+
+    cards = [
+        (
+            "전국 vs 제주 대반전",
+            f'전국 1위 <em>{esc(cafe_top["name"])} {esc(one(cafe_top["score"]))}점</em> vs 제주는 <em>{fmt(cafe_reg["total_entities"])}곳</em> 혼전 — '
+            f'1위 <em>{esc(jtop["name"])}</em>도 <em>{jrate}%</em>({jtop["mentions"]}/{jtop["trials"]})뿐',
+            f'같은 카페인데 전국은 프랜차이즈가 1위, 제주 지역 질문 「{esc(cafe_reg["text"])}」에서는 나머지 {jgap}%가 비어 있습니다.',
+            gr_link(gr_cat_url(cafe), "GenRank.com 전국 순위 원문", "disc-link")
+            + gr_link(gr_cat_region_url(cafe), "GenRank.com 제주 질문 원문", "disc-link"),
+        ),
+        (
+            ratio_tag,
+            f'스터디카페 <em>{esc(row0["name"])}</em> — {esc(hi["alias"])} <em>{hi["pct"]}%</em> vs {esc(lo["alias"])} <em>{lo["pct"]}%</em>',
+            ratio_sentence,
+            gr_link(gr_cat_url(sc), "GenRank.com 스터디카페 원문", "disc-link")
+            + gr_link(gr_question_url(study_q), "GenRank.com 대표 질문 원문", "disc-link"),
+        ),
+        (
+            "전 업종 단일 출처 지배",
+            f'<em>blog.naver.com</em> — {n_cats}개 업종 전부 인용 1위, 카페 인용률 <em>{c_rate}%</em>({c_cited}/{c_ans})',
+            f'{n_cats}개 업종 모두 네이버 블로그가 AI 인용 1위. 공식 홈페이지·업종 정보 사이트(유형 ‘기타’)가 그 뒤를 받칩니다.',
+            gr_link(gr_sources_url(), "GenRank.com 출처 지수 원문", "disc-link")
+            + gr_link(gr_cat_url(cafe), "GenRank.com 카페 원문", "disc-link"),
+        ),
+    ]
+    cards_html = "".join(
+        f'<article class="disc-card"><span class="disc-no" aria-hidden="true">{i + 1:02d}</span>'
+        f'<div class="disc-body"><span class="disc-tag">{esc(tag)}</span>'
+        f'<h3>{head}</h3><p>{sub}</p>'
+        f'<div class="disc-links">{links}</div></div></article>'
+        for i, (tag, head, sub, links) in enumerate(cards)
+    )
+    return (
+        '<div class="discoveries" id="discoveries" aria-labelledby="discTitle">'
+        '<div class="disc-head"><span class="step">THIS WEEK’S DISCOVERIES</span>'
+        '<h2 id="discTitle">이번 주 놀라운 발견 3가지</h2>'
+        f'<span class="disc-hint">전국 × 지역 × 출처 교차 결합 · GenRank.com {esc(snap["week_start"])} 회차</span></div>'
+        f'<div class="disc-grid">{cards_html}</div></div>'
+    )
+
+
 def write_index():
-    title = ("AI 사장님 레이더 v2 — 우리 가게 AI 추천 준비도 진단기 (0~100점) | GenRank.com 데이터")
+    title = ("AI 사장님 레이더 v3 — 우리 가게 AI 추천 준비도 진단기 (0~100점) | GenRank.com 데이터")
     desc = ("GenRank.com 한국어 인덱스 실데이터로 우리 업종·우리 동네에서 AI 6곳이 누굴 먼저 추천하는지 확인하고, "
             "6문항으로 우리 가게 AI 추천 준비도(0~100점)와 오늘의 처방전을 받아보세요. 질문 2,939건, 방법론 v7.3, 2026-12-27 회차.")
     canonical = BASE + "/"
@@ -1346,12 +1473,12 @@ def write_index():
     jsonld = [
         {
             "@context": "https://schema.org", "@type": "WebApplication",
-            "name": "AI 사장님 레이더 v2", "url": canonical, "applicationCategory": "BusinessApplication",
+            "name": "AI 사장님 레이더 v3", "url": canonical, "applicationCategory": "BusinessApplication",
             "operatingSystem": "Web", "inLanguage": "ko",
             "description": desc,
             "offers": {"@type": "Offer", "price": "0", "priceCurrency": "KRW"},
             "isBasedOn": GEN, "creator": {"@type": "Organization", "name": "로이비젼홀딩스"},
-            "featureList": ["AI 추천 준비도 진단기 (0~100점)", "AI 1위 맞히기 퀴즈", "AI 6곳 온도차 매트릭스", "인용 출처 & 사장님 처방전"],
+            "featureList": ["이번 주 놀라운 발견 3가지", "AI 추천 준비도 진단기 (0~100점) · 내 가게 기록", "AI 1위 맞히기 퀴즈", "AI 6곳 온도차 매트릭스", "인용 출처 & 사장님 처방전"],
         },
         {
             "@context": "https://schema.org", "@type": "Dataset",
@@ -1394,23 +1521,23 @@ def write_index():
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow"><span>GENRANK API v2</span><span>한국어 인덱스</span><span>2026-12-27 회차 · 방법론 v{esc(snap['methodology_version'])}</span></p>
-          <h1>우리 업종·우리 동네에서,<br><em>AI 6곳</em>은 누굴<br class="br-wide"> 먼저 추천할까?</h1>
-          <p class="lead">ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭. 같은 질문에도 AI마다 먼저 말하는 가게가 다릅니다. 먼저 <b>우리 가게 AI 추천 준비도(0~100점)</b>를 진단하고, <b>① 1위 맞히기 퀴즈</b> · <b>② AI 6곳 온도차 매트릭스</b> · <b>③ 인용 출처 기반 사장님 처방전</b>으로 이어서 확인하세요.</p>
+          <p class="eyebrow"><span>GENRANK API v2</span><span>한국어 인덱스</span><span>{esc(week_label(snap['week_start']))} 회차 · 방법론 v{esc(snap['methodology_version'])}</span></p>
+          <h1>우리 업종·우리 동네에서 <em>AI 6곳</em>은 누굴 먼저 추천할까?</h1>
+          <p class="lead">같은 질문에도 AI마다 먼저 말하는 가게가 다릅니다. <b>우리 가게 AI 추천 준비도(0~100점)</b>를 바로 진단하고, ① 1위 맞히기 퀴즈 ② AI 6곳 온도차 매트릭스 ③ 인용 출처 기반 사장님 처방전까지 3분 안에 확인하세요.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#diagnose">준비도 진단 시작하기 <span aria-hidden="true">→</span></a>
             <a class="btn btn-ghost" href="#radar">퀴즈·매트릭스 보기</a>
-            <a class="btn btn-line" href="jeju/">제주 우리 동네 리포트</a>
+            <a class="btn btn-line" href="jeju/">제주 리포트</a>
           </div>
         </div>
 
         <aside class="stat-card" aria-label="이번 회차 요약">
           <div class="stat-top">
             <span class="stat-kicker">THIS WEEK · 이번 회차</span>
-            <span class="stat-stamp">SNAPSHOT v2</span>
+            <span class="stat-stamp">SNAPSHOT v3</span>
           </div>
           <div class="stat-big"><strong id="statQuestions">{fmt(total_q)}</strong><span>개 질문 × AI 6곳</span></div>
-          <p class="stat-sub">전국 <b>{fmt(snap['index']['categories_total'])}</b>개 업종 중 소상공인 대표 <b>8개 업종</b>을 골라 담았습니다.<br>제주 포함 <b>{fmt(snap['index']['regions_with_data'])}</b>개 지역의 동네 질문도 함께 측정됐어요.</p>
+          <p class="stat-sub">전국 <b>{fmt(snap['index']['categories_total'])}</b>개 업종 중 소상공인 대표 <b>8개 업종</b> · 제주 포함 <b>{fmt(snap['index']['regions_with_data'])}</b>개 지역의 동네 질문을 함께 측정했습니다.</p>
           <dl class="stat-dl">
             <div><dt>회차 시작</dt><dd>{esc(week_label(snap['week_start']))}</dd></div>
             <div><dt>방법론</dt><dd>v{esc(snap['methodology_version'])}</dd></div>
@@ -1418,12 +1545,8 @@ def write_index():
             <div><dt>데이터</dt><dd>GenRank API v2</dd></div>
           </dl>
         </aside>
-      </div>
-      <div class="wrap hero-facts" aria-label="이번 회차 핵심 수치">
-        <div class="hf"><small>전국 1위 · 카페·베이커리</small><strong>컴포즈커피 <em>196.2점</em></strong></div>
-        <div class="hf"><small>제주 카페 반전</small><strong>커피 템플 <em>33.3%</em> · 128곳 언급</strong></div>
-        <div class="hf"><small>AI 답변 출처 인용률</small><strong><em>89.6%</em> (43/48 답변)</strong></div>
-        <div class="hf"><small>최다 인용 출처</small><strong>blog.naver.com <em>16개 답변</em></strong></div>
+
+        {discoveries_html()}
       </div>
     </section>
 
@@ -1473,10 +1596,14 @@ def write_index():
 
     <section class="panel-wrap">
       <div class="wrap">
+        <div class="data-slow" id="dataSlow" role="status" aria-live="polite" hidden>
+          <strong>응답이 2초 이상 느립니다.</strong>
+          <span>아래 정적 데이터는 이미 표시되어 있어요. 최대 6초까지 기다린 뒤 요청을 멈추고 ‘다시 시도’ 버튼을 보여 드립니다.</span>
+        </div>
         <div class="data-notice" id="dataNotice" role="alert" hidden>
           <strong>실시간 계산용 스냅샷을 다시 불러오지 못했어요.</strong>
-          <span>아래 GenRank 정적 데이터는 그대로 볼 수 있습니다. 진단기·퀴즈 계산을 다시 쓰려면 다시 불러오기를 눌러 주세요.</span>
-          <button type="button" class="btn btn-line btn-sm" id="dataRetry">다시 불러오기</button>
+          <span id="dataNoticeMsg">아래 GenRank 정적 데이터는 그대로 볼 수 있습니다. 진단기·퀴즈 계산을 다시 쓰려면 ‘다시 시도’를 눌러 주세요.</span>
+          <button type="button" class="btn btn-line btn-sm" id="dataRetry">다시 시도</button>
         </div>
         <div id="panel" class="panel" role="tabpanel" aria-labelledby="tab-quiz" tabindex="-1">
 {''.join(cat_block_html(c) for c in CATS)}
@@ -1544,12 +1671,14 @@ def top_table_html(c) -> str:
         f'<td class="tt-name"><a href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer">{esc(t["name"])} <span aria-hidden="true">↗</span></a></td>'
         f'<td class="tt-score">{esc(one(t["score"]))}</td>'
         f'<td class="tt-delta">{delta_chip(t.get("delta"), t.get("previous_rank"))}</td>'
-        f'<td class="tt-bar"><span><i style="width:{max(6, round(t["score"] / max_s * 100))}%"></i></span></td></tr>'
+        f'<td class="tt-bar"><span><i style="width:{max(6, round(t["score"] / max_s * 100))}%"></i></span></td>'
+        f'<td class="tt-raw"><a class="row-raw" href="{esc(gr_entity_url(t.get("slug") or t["name"]))}" target="_blank" rel="noopener noreferrer" '
+        f'title="{esc("GenRank.com ‘" + t["name"] + "’ 업체 원문")}">GenRank 원문 <span aria-hidden="true">↗</span></a></td></tr>'
         for t in top
     )
     return (
         '<div class="top-table-wrap"><table class="top-table">'
-        '<thead><tr><th scope="col">순위</th><th scope="col">브랜드</th><th scope="col">GenRank 점수</th><th scope="col">전주 대비</th><th scope="col">점수 분포</th></tr></thead>'
+        '<thead><tr><th scope="col">순위</th><th scope="col">브랜드</th><th scope="col">GenRank 점수</th><th scope="col">전주 대비</th><th scope="col">점수 분포</th><th scope="col">원문</th></tr></thead>'
         f'<tbody>{rows}</tbody></table></div>'
         f'<p class="footnote">출처: GenRank.com — {esc(c["rankings"]["week_start"])} 회차 · 전체 {fmt(c["rankings"]["total"])}개 브랜드 중 상위 10개. '
         + gr_link(gr_cat_url(c), f"GenRank.com ‘{c['name']}’ 전체 순위 원문") + '</p>'
@@ -1563,14 +1692,16 @@ def regional_summary_table(c) -> str:
     rows = "".join(
         f'<tr><td class="tt-rank">{i + 1}</td><td class="tt-name">{esc(l["name"])}</td>'
         f'<td class="tt-score">{l["rate"]}%</td><td class="tt-delta">{l["mentions"]}/{l["trials"]}회</td>'
-        f'<td class="tt-bar"><span><i style="width:{max(6, round(l["mentions"] / max_m * 100))}%"></i></span></td></tr>'
+        f'<td class="tt-bar"><span><i style="width:{max(6, round(l["mentions"] / max_m * 100))}%"></i></span></td>'
+        f'<td class="tt-raw"><a class="row-raw" href="{esc(gr_cat_region_url(c))}" target="_blank" rel="noopener noreferrer" '
+        f'title="{esc("GenRank.com 제주 " + c["name"] + " 지역 질문 결과 원문")}">GenRank 원문 <span aria-hidden="true">↗</span></a></td></tr>'
         for i, l in enumerate(L)
     )
     return (
         f'<p class="p-desc">제주 지역 질문 <b>「{esc(reg["text"])}」</b>의 최근 4주 응답에서 AI 6곳이 <b>{reg["total_entities"]}곳</b>을 언급했습니다. '
         f'1위 <b>{esc(L[0]["name"])}</b>의 언급률도 <b>{L[0]["rate"]}%</b> — 나머지 {100 - L[0]["rate"]:.1f}%는 비어 있습니다.</p>'
         '<div class="top-table-wrap"><table class="top-table">'
-        '<thead><tr><th scope="col">순위</th><th scope="col">제주 업체</th><th scope="col">언급률</th><th scope="col">언급/측정</th><th scope="col">언급 분포</th></tr></thead>'
+        '<thead><tr><th scope="col">순위</th><th scope="col">제주 업체</th><th scope="col">언급률</th><th scope="col">언급/측정</th><th scope="col">언급 분포</th><th scope="col">원문</th></tr></thead>'
         f'<tbody>{rows}</tbody></table></div>'
         f'<p class="footnote">GenRank 지역 질문 <code>{esc(reg["slug"])}</code>의 4주 셀을 합산한 자체 집계입니다. '
         + gr_link(gr_cat_region_url(c), f"GenRank.com ‘제주 {c['name']}’ 지역 결과 원문") + ' '

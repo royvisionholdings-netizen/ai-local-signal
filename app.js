@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AI 사장님 레이더 v2 (AI Local Signal) — app.js
+   AI 사장님 레이더 v3 (AI Local Signal) — app.js
    정적 프리렌더(scripts/build_pages.py)된 DOM 위에서 상호작용만 이어받는다.
    - 진단기 계산, 퀴즈, 업종/지역/탭 전환, 체크리스트 저장, 복사/인쇄
    - 데이터: data/snapshot.json (정적) + #diagProfiles (빌드 시 삽입 JSON)
@@ -14,6 +14,7 @@
   var LS_CHECK = 'radar_check_v2';
   var LS_PREF = 'radar_pref_v2';
   var LS_DIAG = 'radar_diag_v2';
+  var LS_DIAG_HIST = 'radar_diag_hist_v1';
 
   var snap = null;
   var profiles = {};
@@ -24,7 +25,9 @@
   if (!quizStore.rounds) quizStore.rounds = {};
   var checkStore = loadJSON(LS_CHECK, {});
   var diagStore = loadJSON(LS_DIAG, {});
-  if (!diagStore || typeof diagStore !== 'object') diagStore = {};
+  if (!diagStore || typeof diagStore !== 'object' || Array.isArray(diagStore)) diagStore = {};
+  var diagHist = loadJSON(LS_DIAG_HIST, {});
+  if (!diagHist || typeof diagHist !== 'object' || Array.isArray(diagHist)) diagHist = {};
 
   function loadJSON(key, fallback) {
     try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
@@ -94,10 +97,24 @@
     diagDesiredRegion = reg;
     return profiles[cat + '|' + reg] || profiles[cat + '|national'] || null;
   }
+  function cloneAnswers(a) {
+    var o = {};
+    if (a && typeof a === 'object') {
+      for (var k in a) if (Object.prototype.hasOwnProperty.call(a, k)) o[k] = a[k];
+    }
+    return o;
+  }
+  function diagStored(profile) {
+    return !!(profile && Object.prototype.hasOwnProperty.call(diagStore, profile.key) &&
+      diagStore[profile.key] && typeof diagStore[profile.key] === 'object');
+  }
+  /* 저장된 내 답변이 없으면 첫 화면용 예시 상태(핵심 3문항 예 / 3문항 아니오)를 돌려준다. */
   function diagAnswersFor(profile) {
     if (!profile) return {};
-    return diagStore[profile.key] || {};
+    if (diagStored(profile)) return cloneAnswers(diagStore[profile.key]);
+    return cloneAnswers(profile.sample || {});
   }
+  function diagIsSample(profile) { return !diagStored(profile); }
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
@@ -140,7 +157,7 @@
     }).join('');
   }
 
-  function diagResultHtml(profile, answers) {
+  function diagResultHtml(profile, answers, isSample) {
     var res = diagCalc(profile, answers);
     var scoreTxt = res.score === null ? '—' : String(res.score);
     var bar = res.score === null ? 0 : res.score;
@@ -148,7 +165,10 @@
       return '<li><div class="dm-top"><strong>' + escapeHtml(qq.text) + '</strong><span>' + qq.weight + '%</span></div>' +
         '<p>' + escapeHtml(qq.todo) + '</p></li>';
     }).join('');
-    return '<div class="diag-score"><span class="ds-num" id="diagScore">' + scoreTxt + '</span><span class="ds-unit">/ 100점</span></div>' +
+    var badge = isSample
+      ? '<div class="diag-sample-badge" id="diagSampleBadge">예시 상태로 미리 계산됨 · 클릭해서 내 가게로 바꾸기 <em>(' + scoreTxt + '/100점)</em></div>'
+      : '';
+    return badge + '<div class="diag-score"><span class="ds-num" id="diagScore">' + scoreTxt + '</span><span class="ds-unit">/ 100점</span></div>' +
       '<div class="ds-bar"><i id="diagBar" style="width:' + bar + '%"></i></div>' +
       '<p class="ds-grade" id="diagGrade">' + escapeHtml(res.grade) + '</p>' +
       '<p class="ds-meta" id="diagMeta">' + escapeHtml(profile.catLabel) + ' · ' + escapeHtml(profile.regionLabel) + ' · ' + res.answered + '/6문항 응답</p>' +
@@ -170,7 +190,76 @@
       if (qs) qs.innerHTML = diagQuestionsHtml(profile, answers);
     }
     var inner = $('#diagResultInner');
-    if (inner) inner.innerHTML = diagResultHtml(profile, answers);
+    if (inner) inner.innerHTML = diagResultHtml(profile, answers, diagIsSample(profile));
+    renderDiagHistory(profile);
+  }
+
+  /* ---------------- 다시 찾을 이유 · 내 가게 기록 (localStorage) ---------------- */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function todayISO() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function mdLabel(iso) {
+    var p = String(iso || '').split('-');
+    if (p.length < 3) return String(iso || '');
+    return parseInt(p[1], 10) + '월 ' + parseInt(p[2], 10) + '일';
+  }
+  function recordDiag(profile, answers) {
+    if (!profile) return;
+    var res = diagCalc(profile, answers);
+    if (!res || res.score === null || res.answered < profile.questions.length) return;
+    var list = diagHist[profile.key];
+    if (!Array.isArray(list)) list = [];
+    list = list.filter(function (x) { return x && typeof x.score === 'number' && x.d; });
+    var today = todayISO();
+    if (list.length && list[list.length - 1].d === today) list[list.length - 1].score = res.score;
+    else list.push({ d: today, score: res.score });
+    if (list.length > 12) list = list.slice(list.length - 12);
+    diagHist[profile.key] = list;
+    saveJSON(LS_DIAG_HIST, diagHist);
+  }
+  function renderDiagHistory(profile) {
+    var box = $('#diagHistory');
+    if (!box || !profile) return;
+    var list = Array.isArray(diagHist[profile.key]) ? diagHist[profile.key].filter(function (x) {
+      return x && typeof x.score === 'number' && x.d;
+    }) : [];
+    var today = todayISO();
+    var html = '<h3 id="diagHistoryTitle">다시 찾을 이유 · 내 가게 기록</h3>';
+    if (list.length >= 2) {
+      var cur = list[list.length - 1], prev = list[list.length - 2];
+      var delta = cur.score - prev.score;
+      var cls = delta > 0 ? 'up' : (delta < 0 ? 'down' : 'flat');
+      var deltaTxt = delta > 0 ? '+' + delta + '점' : (delta < 0 ? delta + '점' : '변화 없음');
+      html += '<div class="dh-compare">' +
+        '<span class="dh-prev">지난 진단 <b>' + prev.score + '점</b></span>' +
+        '<span class="dh-arrow" aria-hidden="true">→</span>' +
+        '<span class="dh-now">' + (cur.d === today ? '오늘' : escapeHtml(mdLabel(cur.d))) + ' <b>' + cur.score + '점</b></span>' +
+        '<span class="dh-delta ' + cls + '">' + deltaTxt + '</span></div>';
+      var rows = list.slice(-4).reverse().map(function (x, i, arr) {
+        var older = arr[i + 1];
+        var dlt = older ? x.score - older.score : null;
+        var dTxt = dlt === null ? '첫 기록' : (dlt > 0 ? '+' + dlt + '점' : (dlt < 0 ? dlt + '점' : '0점'));
+        return '<li><span>' + escapeHtml(x.d === today ? '오늘 (' + mdLabel(x.d) + ')' : mdLabel(x.d)) + '</span>' +
+          '<span><b>' + x.score + '점</b> · ' + dTxt + '</span></li>';
+      }).join('');
+      html += '<ol class="dh-list">' + rows + '</ol>';
+      html += '<p class="dh-note">이 브라우저에만 저장돼요. GenRank 데이터는 매주 월요일 오전 자동 갱신되니, 다음 주에 다시 진단해 점수 변화를 확인해 보세요.</p>';
+    } else if (list.length === 1) {
+      var only = list[0];
+      html += '<div class="dh-compare">' +
+        '<span class="dh-now">' + (only.d === today ? '오늘' : escapeHtml(mdLabel(only.d))) + ' 첫 진단 <b>' + only.score + '점</b></span>' +
+        '<span class="dh-delta flat">기록됨</span></div>' +
+        '<p class="dh-note">다음에 다시 진단하면 점수 변화(예: 지난주 43점 → 오늘 60점, +17점)가 여기에 표시됩니다. 이 브라우저에만 저장돼요.</p>';
+    } else {
+      html += '<p class="dh-lead">6문항에 모두 답하면 오늘 점수가 이 브라우저에 기록됩니다. 다음에 다시 진단하면 <b>점수 변화</b>가 여기에 쌓여요.</p>' +
+        '<div class="dh-compare is-example" aria-label="예시 기록">' +
+        '<span class="dh-prev">지난주 <b>43점</b></span><span class="dh-arrow" aria-hidden="true">→</span>' +
+        '<span class="dh-now">오늘 <b>60점</b></span><span class="dh-delta up">+17점</span></div>' +
+        '<p class="dh-note">예시 표시 — 아직 내 기록은 없어요. GenRank 데이터는 매주 월요일 오전 자동 갱신됩니다.</p>';
+    }
+    box.innerHTML = html;
   }
 
   function diagSummaryText() {
@@ -181,7 +270,8 @@
     var lines = [];
     lines.push('AI 사장님 레이더 — 우리 가게 AI 추천 준비도 진단');
     lines.push(profile.catLabel + ' · ' + profile.regionLabel);
-    lines.push('점수: ' + (res.score === null ? '미응답' : res.score + '/100점') + ' (' + res.answered + '/6문항 응답)');
+    lines.push('점수: ' + (res.score === null ? '미응답' : res.score + '/100점') + ' (' + res.answered + '/6문항 응답' + (diagIsSample(profile) ? ' · 예시 상태' : '') + ')');
+    if (diagIsSample(profile)) lines.push('※ 예시 상태 기준입니다 — 문항에 답하면 내 가게 기준으로 바뀝니다.');
     lines.push('진단: ' + res.grade);
     lines.push('');
     lines.push('놓치고 있는 핵심 가중치 TOP 3');
@@ -533,7 +623,9 @@
           b.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
         var inner = $('#diagResultInner');
-        if (inner) inner.innerHTML = diagResultHtml(profile, answers);
+        if (inner) inner.innerHTML = diagResultHtml(profile, answers, false);
+        recordDiag(profile, answers);
+        renderDiagHistory(profile);
         return;
       }
 
@@ -631,46 +723,110 @@
     var profile = curDiagProfile();
     if (!profile) return;
     var inner = $('#diagResultInner');
-    if (inner) inner.innerHTML = diagResultHtml(profile, diagAnswersFor(profile));
+    if (inner) inner.innerHTML = diagResultHtml(profile, diagAnswersFor(profile), diagIsSample(profile));
   }
 
-  function showDataNotice(on) {
+  function showDataNotice(on, msg) {
     var n = $('#dataNotice');
+    if (n) n.hidden = !on;
+    var m = $('#dataNoticeMsg');
+    if (m && msg) m.textContent = msg;
+  }
+  function showSlowNotice(on) {
+    var n = $('#dataSlow');
     if (n) n.hidden = !on;
   }
 
   /* ======================================================================
      BOOT
      ====================================================================== */
+  var fetchSeq = 0;
+  var activeCtrl = null;
+
+  function failSnapshot(err, timedOut) {
+    // 정적 프리렌더 데이터는 그대로 보이도록 js 클래스를 빼고 안내를 띄운다.
+    document.documentElement.classList.remove('js');
+    var isAbort = !!timedOut || !!(err && (err.name === 'AbortError' || /abort/i.test(String(err.message || ''))));
+    var reason = isAbort ? '응답이 6초를 넘어 요청을 멈췄어요.' : ('데이터를 불러오지 못했어요(' + ((err && err.message) || '네트워크 오류') + ').');
+    showDataNotice(true, reason + ' 아래 GenRank 정적 데이터는 그대로 볼 수 있습니다. 잠시 후 ‘다시 시도’를 눌러 주세요.');
+    if (window.console && console.warn) console.warn('[radar] snapshot load failed:', (err && err.message) ? err.message : err);
+    return false;
+  }
+
   function loadSnapshot() {
-    return fetch('data/snapshot.json', { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    var seq = ++fetchSeq;
+    if (activeCtrl) { try { activeCtrl.abort(); } catch (e) { /* ignore */ } activeCtrl = null; }
+    var ctrl = null;
+    try { if (typeof AbortController !== 'undefined') ctrl = new AbortController(); } catch (e) { ctrl = null; }
+    activeCtrl = ctrl;
+    var timedOut = false;
+    showSlowNotice(false);
+    showDataNotice(false);
+
+    // 2초 이상 느리면 안내, 6초가 지나면 AbortController 로 요청을 멈춘다.
+    var slowTimer = setTimeout(function () {
+      if (seq === fetchSeq) showSlowNotice(true);
+    }, 2000);
+    var abortTimer = ctrl ? setTimeout(function () {
+      if (seq !== fetchSeq) return;
+      timedOut = true;
+      try { ctrl.abort(); } catch (e) { /* ignore */ }
+    }, 6000) : null;
+
+    var opts = { cache: 'no-store' };
+    if (ctrl) opts.signal = ctrl.signal;
+
+    return fetch('data/snapshot.json', opts)
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then(function (txt) {
+        // 손상(비JSON)·빈 데이터 가드
+        var data;
+        try { data = JSON.parse(txt); } catch (e) { throw new Error('손상된 스냅샷 JSON'); }
+        if (!data || !Array.isArray(data.categories) || !data.categories.length) throw new Error('빈 스냅샷');
+        if (!data.week_start || !data.categories[0] || !data.categories[0].rankings || !Array.isArray(data.categories[0].rankings.top)) {
+          throw new Error('스냅샷 형식 오류');
+        }
+        return data;
+      })
       .then(function (data) {
-        if (!data || !data.categories || !data.categories.length) throw new Error('빈 스냅샷');
-        snap = data;
-        document.documentElement.classList.add('js');
-        showDataNotice(false);
-        $$('[data-copy-rx]').forEach(function (b) { b.hidden = false; });
-        $$('[data-expand]').forEach(function (b) { b.hidden = false; });
-        var pref = loadJSON(LS_PREF, {});
-        var hash = parseHash() || {};
-        var validCat = function (k) { return !!catByKey(k); };
-        state.cat = validCat(hash.cat) ? hash.cat : (validCat(pref.cat) ? pref.cat : snap.categories[0].key);
-        state.tab = ['quiz', 'matrix', 'report'].indexOf(hash.tab) !== -1 ? hash.tab : (['quiz', 'matrix', 'report'].indexOf(pref.tab) !== -1 ? pref.tab : 'quiz');
-        state.region = (hash.region === 'jeju' || hash.region === 'national') ? hash.region : (pref.region === 'jeju' ? 'jeju' : 'national');
-        if (state.region === 'jeju' && !hasRegional(curCat())) state.region = 'national';
-        initQuizzes();
-        applyChecks();
-        renderRadar();
-        syncDiagFromState();
-        return true;
+        if (seq !== fetchSeq) return false;
+        try {
+          snap = data;
+          showDataNotice(false);
+          document.documentElement.classList.add('js');
+          $$('[data-copy-rx]').forEach(function (b) { b.hidden = false; });
+          $$('[data-expand]').forEach(function (b) { b.hidden = false; });
+          var pref = loadJSON(LS_PREF, {});
+          var hash = parseHash() || {};
+          var validCat = function (k) { return !!catByKey(k); };
+          state.cat = validCat(hash.cat) ? hash.cat : (validCat(pref.cat) ? pref.cat : snap.categories[0].key);
+          state.tab = ['quiz', 'matrix', 'report'].indexOf(hash.tab) !== -1 ? hash.tab : (['quiz', 'matrix', 'report'].indexOf(pref.tab) !== -1 ? pref.tab : 'quiz');
+          state.region = (hash.region === 'jeju' || hash.region === 'national') ? hash.region : (pref.region === 'jeju' ? 'jeju' : 'national');
+          if (state.region === 'jeju' && !hasRegional(curCat())) state.region = 'national';
+          initQuizzes();
+          applyChecks();
+          renderRadar();
+          syncDiagFromState();
+          return true;
+        } catch (e) {
+          return failSnapshot(e, false);
+        }
       })
       .catch(function (err) {
-        // 정적 프리렌더 데이터는 그대로 보이도록 js 클래스를 빼고 안내를 띄운다.
-        document.documentElement.classList.remove('js');
-        showDataNotice(true);
-        if (window.console && console.warn) console.warn('[radar] snapshot load failed:', err && err.message ? err.message : err);
-        return false;
+        if (seq !== fetchSeq) return false;
+        return failSnapshot(err, timedOut);
+      })
+      .then(function (v) {
+        if (seq === fetchSeq) {
+          clearTimeout(slowTimer);
+          if (abortTimer) clearTimeout(abortTimer);
+          showSlowNotice(false);
+          activeCtrl = null;
+        }
+        return v;
       });
   }
 

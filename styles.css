@@ -754,3 +754,132 @@ a { color: inherit; }
   .subnav-in { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
 }
 
+
+/* ==========================================================================
+   v3 — 첫 화면 컴팩트 Hero · 이번 주 놀라운 발견 3가지 · 예시 진단 + 내 기록 ·
+        행별 GenRank 원문 링크 · 느린 응답 안내
+   ========================================================================== */
+
+/* ---- compact hero (첫 화면에 발견 스트립까지) ---- */
+.hero { padding: 20px 0 6px; }
+.hero-grid {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.78fr);
+  grid-template-areas: "copy stat" "disc disc";
+  gap: 14px 32px; align-items: center;
+}
+.hero-copy { grid-area: copy; min-width: 0; }
+.hero .stat-card { grid-area: stat; padding: 15px 20px 13px; border-radius: 20px; }
+.hero h1 { font-size: clamp(28px, 3vw, 40px); line-height: 1.18; margin: 8px 0 10px; }
+.hero .lead { font-size: 14px; line-height: 1.62; max-width: 620px; }
+.hero-actions { margin-top: 13px; gap: 8px; }
+.hero-actions .btn { padding: 10px 16px; font-size: 13.5px; }
+.hero .stat-big { margin: 7px 0 6px; }
+.hero .stat-big strong { font-size: 40px; }
+.hero .stat-sub { font-size: 12px; line-height: 1.55; }
+.hero .stat-dl { margin-top: 9px; padding-top: 9px; gap: 5px 16px; }
+.hero .stat-dl dd { font-size: 12px; }
+
+/* ---- 이번 주 놀라운 발견 3가지 ---- */
+.discoveries { grid-area: disc; min-width: 0; }
+.disc-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; margin-bottom: 8px; }
+.disc-head h2 { font-family: var(--serif); font-size: clamp(19px, 2vw, 24px); margin: 0; letter-spacing: -0.02em; font-weight: 700; line-height: 1.25; }
+.disc-hint { font-size: 11.5px; color: var(--muted); margin-left: auto; }
+.disc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.disc-card {
+  position: relative; display: flex; gap: 10px; min-width: 0;
+  background: var(--paper); border: 1px solid var(--line); border-top: 3px solid var(--clay);
+  border-radius: 16px; padding: 11px 14px 10px;
+  box-shadow: 0 18px 32px -30px rgba(17, 18, 20, 0.45);
+}
+.disc-no { font-family: var(--serif); font-size: 22px; font-weight: 700; color: var(--clay); line-height: 1; flex: none; }
+.disc-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
+.disc-tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; color: var(--forest); }
+.disc-card h3 { margin: 0; font-size: 14.5px; line-height: 1.4; font-weight: 800; letter-spacing: -0.015em; }
+.disc-card h3 em { font-style: normal; color: var(--clay); }
+.disc-card p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--ink-2); }
+.disc-links { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: auto; padding-top: 4px; }
+.disc-link { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 800; font-size: 11px; color: var(--forest); text-decoration: none; border-bottom: 1px dashed rgba(29, 59, 50, 0.45); line-height: 1.45; }
+.disc-link:hover { color: var(--clay); border-bottom-color: var(--clay); }
+.disc-link span { font-size: 10px; opacity: 0.7; }
+
+/* ---- 진단기: 예시 상태 배지 + 다시 찾을 이유(내 가게 기록) ---- */
+.diag-sample-badge {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
+  background: rgba(231, 163, 119, 0.18); border: 1px dashed rgba(231, 163, 119, 0.75);
+  color: #FFE3CF; font-size: 11.5px; font-weight: 800; line-height: 1.45;
+  padding: 6px 10px; border-radius: 10px; margin: 0 0 12px;
+}
+.diag-sample-badge em { font-style: normal; color: #fff; opacity: 0.85; font-weight: 700; }
+.diag-history { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(246, 245, 241, 0.18); }
+.diag-history h3 { margin: 0 0 8px; font-size: 11.5px; letter-spacing: 0.12em; color: #E7A377; font-weight: 800; }
+.dh-lead { margin: 0 0 8px; font-size: 12px; line-height: 1.6; color: rgba(246, 245, 241, 0.82); }
+.dh-lead b { color: #fff; }
+.dh-compare {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px;
+  background: rgba(246, 245, 241, 0.07); border: 1px solid rgba(246, 245, 241, 0.16);
+  border-radius: 12px; padding: 8px 11px; font-size: 12px; color: rgba(246, 245, 241, 0.82);
+}
+.dh-compare b { font-family: var(--serif); font-size: 17px; color: #fff; font-variant-numeric: tabular-nums; }
+.dh-arrow { opacity: 0.55; }
+.dh-delta { margin-left: auto; font-weight: 800; font-size: 12.5px; padding: 3px 8px; border-radius: 99px; white-space: nowrap; }
+.dh-delta.up { background: #2C5A4B; color: #D7F0E2; }
+.dh-delta.down { background: #7A3215; color: #FFE0D0; }
+.dh-delta.flat { background: rgba(246, 245, 241, 0.14); color: rgba(246, 245, 241, 0.8); }
+.dh-note { margin: 7px 0 0; font-size: 11px; line-height: 1.55; color: rgba(246, 245, 241, 0.6); }
+.dh-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.dh-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: rgba(246, 245, 241, 0.78); border-top: 1px dashed rgba(246, 245, 241, 0.14); padding-top: 4px; }
+.dh-list li b { font-family: var(--serif); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* ---- 행별 명시적 GenRank 원문 링크 ---- */
+.row-raw {
+  display: inline-block; font-size: 10.5px; font-weight: 800; color: var(--forest);
+  text-decoration: none; border-bottom: 1px dashed rgba(29, 59, 50, 0.4); line-height: 1.35; white-space: nowrap;
+}
+.row-raw:hover { color: var(--clay); border-bottom-color: var(--clay); }
+.row-raw span { font-size: 9.5px; opacity: 0.7; }
+.rh-body .row-raw { font-size: 10px; margin-top: 1px; }
+.board-raw {
+  font-size: 10.5px; font-weight: 800; color: var(--forest); text-decoration: none;
+  border-bottom: 1px dashed rgba(29, 59, 50, 0.4); white-space: nowrap; line-height: 1.3;
+}
+.board-raw:hover { color: var(--clay); border-bottom-color: var(--clay); }
+.top-table { min-width: 680px; }
+.tt-raw { white-space: nowrap; }
+
+/* ---- 느린 응답 안내 ---- */
+.data-slow {
+  display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
+  background: #FFF7E8; border: 1px solid #E8D5A8; border-radius: 14px;
+  padding: 11px 14px; margin-bottom: 12px; font-size: 12.5px; color: #6B4E12; line-height: 1.55;
+}
+.data-slow strong { font-weight: 800; }
+.data-slow span { flex: 1 1 260px; }
+
+@media (max-width: 1040px) {
+  .hero-grid { grid-template-columns: 1fr; grid-template-areas: "copy" "disc" "stat"; gap: 12px; align-items: start; }
+  .hero .stat-card { max-width: none; }
+  .disc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .hero { padding: 14px 0 4px; }
+  .hero h1 { font-size: clamp(24px, 6.6vw, 32px); margin: 6px 0 8px; }
+  .hero .lead { font-size: 13px; line-height: 1.58; }
+  .hero-actions { margin-top: 10px; gap: 6px; }
+  .hero-actions .btn { padding: 9px 13px; font-size: 12.5px; flex: 1 1 auto; }
+  .hero .stat-card { padding: 16px 16px 14px; }
+  .hero .stat-big strong { font-size: 34px; }
+  .hero .stat-sub { font-size: 11.5px; }
+  .hero .stat-dl { grid-template-columns: 1fr 1fr; }
+  .discoveries { margin-top: 0; }
+  .disc-head h2 { font-size: 18px; }
+  .disc-hint { display: none; }
+  .disc-grid {
+    display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory;
+    margin-inline: -14px; padding: 0 14px 6px; scrollbar-width: none; -ms-overflow-style: none;
+  }
+  .disc-grid::-webkit-scrollbar { display: none; }
+  .disc-card { flex: 0 0 84%; scroll-snap-align: start; padding: 10px 12px 9px; }
+  .disc-card h3 { font-size: 13.5px; }
+  .disc-card p { font-size: 11px; }
+}
