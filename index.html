@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 사장님 레이더 — 우리 업종·우리 동네에서 AI 6곳은 누굴 먼저 추천할까?</title>
+  <meta name="description" content="GenRank.com 한국어 인덱스 실제 데이터로, 우리 업종·우리 동네에서 ChatGPT·Claude·Gemini·구글 AI 개요·네이버 AI 브리핑·네이버 AI 탭이 누구를 먼저 추천하는지 비교하고 처방전을 받아보세요.">
+  <meta name="theme-color" content="#1D3B32">
+  <meta property="og:title" content="AI 사장님 레이더 (AI Local Signal)">
+  <meta property="og:description" content="우리 업종·우리 동네에서 AI 6곳은 누굴 먼저 추천할까? — GenRank.com 데이터 기반 소상공인 AI 노출 진단">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231D3B32'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23F6F5F1' stroke-width='3' opacity='.45'/%3E%3Ccircle cx='32' cy='32' r='11' fill='none' stroke='%23F6F5F1' stroke-width='3' opacity='.75'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23D98A5B'/%3E%3Cpath d='M32 32 L32 12 A20 20 0 0 1 49.3 22' fill='none' stroke='%23F6F5F1' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+  <div class="ticker">
+    <div class="wrap ticker-in">
+      <span class="ticker-left">DATA JOURNALISM PROTOTYPE · GenRank.com 개발 트랙 공모전 출품작</span>
+      <span class="ticker-right">출처: GenRank.com <i>·</i> 최신 완료 회차 <b id="topWeek">—</b></span>
+    </div>
+  </div>
+
+  <header class="site-head">
+    <div class="wrap head-in">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="15" fill="#1D3B32"/>
+          <circle cx="32" cy="32" r="20" fill="none" stroke="#F6F5F1" stroke-width="2.6" opacity=".4"/>
+          <circle cx="32" cy="32" r="11" fill="none" stroke="#F6F5F1" stroke-width="2.6" opacity=".72"/>
+          <circle cx="32" cy="32" r="4" fill="#D98A5B"/>
+          <path d="M32 32 L32 12 A20 20 0 0 1 49.3 22" fill="none" stroke="#F6F5F1" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+        <div class="brand-text">
+          <strong>AI 사장님 레이더</strong>
+          <span>AI LOCAL SIGNAL</span>
+        </div>
+      </div>
+      <div class="head-right">
+        <span class="source-badge" title="모든 수치의 출처 표기">출처: GenRank.com</span>
+        <span class="head-note" id="headNote">수집 —</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span>GENRANK API v2</span><span>한국어 인덱스</span><span>AI LOCAL SIGNAL</span></p>
+          <h1>우리 업종·우리 동네에서,<br><em>AI 6곳</em>은 누굴<br class="br-wide"> 먼저 추천할까?</h1>
+          <p class="lead">ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭. 같은 질문에도 AI마다 먼저 말하는 가게가 다릅니다. 실제 측정 데이터로 <b>① 1위 맞히기 퀴즈</b>에 도전하고, <b>② AI 6곳의 온도차</b>와 <b>③ 인용 출처 기반 사장님 처방전</b>을 확인하세요.</p>
+          <div class="hero-actions">
+            <button class="btn btn-primary" type="button" data-jump="quiz">퀴즈부터 시작하기 <span aria-hidden="true">→</span></button>
+            <button class="btn btn-ghost" type="button" data-jump="report">사장님 처방전 보기</button>
+          </div>
+        </div>
+
+        <aside class="stat-card" aria-label="이번 회차 요약">
+          <div class="stat-top">
+            <span class="stat-kicker">THIS WEEK · 이번 회차</span>
+            <span class="stat-stamp">SNAPSHOT</span>
+          </div>
+          <div class="stat-big"><strong id="statQuestions">—</strong><span>개 질문 × AI 6곳</span></div>
+          <p class="stat-sub">전국 <b id="statBrands">—</b>개 업종 중 소상공인 대표 <b>8개 업종</b>을 골라 담았습니다.<br>제주 포함 <b id="statRegions">—</b>개 지역의 동네 질문도 함께 측정됐어요.</p>
+          <dl class="stat-dl">
+            <div><dt>회차 시작</dt><dd id="statWeek">—</dd></div>
+            <div><dt>방법론</dt><dd id="statMeth">—</dd></div>
+            <div><dt>수집일</dt><dd id="statCollected">—</dd></div>
+            <div><dt>데이터</dt><dd>GenRank API v2</dd></div>
+          </dl>
+        </aside>
+      </div>
+    </section>
+
+    <section class="controls" aria-label="업종과 기준 지역 선택">
+      <div class="wrap">
+        <div class="control-head">
+          <span class="step">STEP 1</span>
+          <h2>우리 업종을 고르세요</h2>
+          <span class="control-hint">소상공인 대표 8개 업종 · 전국 + 제주 데이터</span>
+        </div>
+        <div class="cat-rail" id="catRail" role="tablist" aria-label="업종 목록"></div>
+
+        <div class="control-row">
+          <div class="control-head slim">
+            <span class="step">STEP 2</span>
+            <h2>어디 기준으로 볼까요?</h2>
+          </div>
+          <div class="seg" id="regionSeg" role="group" aria-label="기준 지역 선택"></div>
+          <p class="region-note" id="regionNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <nav class="tabs-wrap" aria-label="레이더 모드">
+      <div class="wrap">
+        <div class="tabs" role="tablist" aria-label="모드 선택">
+          <button class="tab is-on" type="button" role="tab" id="tab-quiz" aria-selected="true" aria-controls="panel" data-tab="quiz">
+            <span class="tab-no">01</span>
+            <span class="tab-body"><strong>AI 1위 맞히기</strong><small>6곳이 가장 많이 꼽은 1위는?</small></span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-matrix" aria-selected="false" aria-controls="panel" data-tab="matrix">
+            <span class="tab-no">02</span>
+            <span class="tab-body"><strong>온도차 매트릭스</strong><small>AI마다 누굴 먼저 말하나</small></span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-report" aria-selected="false" aria-controls="panel" data-tab="report">
+            <span class="tab-no">03</span>
+            <span class="tab-body"><strong>인용 출처 &amp; 처방전</strong><small>왜 그 가게일까 · 무엇을 할까</small></span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <section class="panel-wrap">
+      <div class="wrap">
+        <div id="panel" class="panel" role="tabpanel" aria-labelledby="tab-quiz" tabindex="-1">
+          <div class="loading">레이더 데이터를 불러오는 중…</div>
+        </div>
+        <p class="source-line">모든 순위·인용·답변 데이터 출처: <b>GenRank.com</b> (API v2 · <span id="sourceWeek">—</span> 회차 · 방법론 v7.3) <i>·</i> 지역 순위는 GenRank 지역 질문의 4주 셀을 합산한 자체 집계입니다.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap foot-grid">
+      <div>
+        <div class="foot-brand">AI 사장님 레이더 <span>AI Local Signal</span></div>
+        <p>동네 사장님이 “왜 AI는 우리 가게 대신 경쟁사만 추천할까?”를 데이터로 확인하고, 바로 할 일을 찾도록 만든 정적 웹 프로토타입입니다. GenRank.com 개발 트랙 공모전 출품작(참가번호 1167).</p>
+      </div>
+      <div>
+        <h3>데이터 출처</h3>
+        <p><b>출처: GenRank.com</b> — 한국어 인덱스(<code>language=ko</code>), API v2. 최신 완료 회차 <span id="footWeek">—</span> 기준 스냅샷이며, 측정 주간 데이터는 이후 바뀌지 않습니다. 인용 출처 통계는 전국 기준입니다(지역 인용 API 미제공).</p>
+      </div>
+      <div>
+        <h3>열람 안내</h3>
+        <p>이 페이지는 <code>data/snapshot.json</code> 정적 스냅샷만 읽습니다. API 키는 수집 스크립트에서만 환경변수로 사용되며 브라우저·배포 파일에 포함되지 않습니다.</p>
+      </div>
+    </div>
+    <div class="wrap foot-base">
+      <span>© 2026 AI 사장님 레이더 · Prototype</span>
+      <span>Source: GenRank.com · Data collected <span id="footCollected">—</span></span>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="wrap"><p class="loading">이 페이지는 JavaScript로 GenRank 스냅샷을 표시합니다. 브라우저에서 JavaScript를 켜 주세요.</p></div>
+  </noscript>
+  <script src="app.js" defer></script>
+</body>
+</html>
