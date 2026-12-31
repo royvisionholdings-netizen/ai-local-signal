@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://royvisionholdings-netizen.github.io/ai-local-signal/sitemap.xml

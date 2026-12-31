@@ -2,24 +2,34 @@
 
 > **“우리 업종·우리 동네에서 AI 6곳(ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭)은 누굴 먼저 추천할까? 왜 그 가게일까?”**
 
-GenRank.com 개발 트랙 공모전(참가번호 1167) 출품용 **정적 웹 프로토타입**입니다.
-순위표만 보여 주는 대시보드가 아니라, 동네 사장님이 **3분 안에 우리 가게의 AI 노출 상태를 진단하고 오늘 할 일을 갖고 나가도록** 만든 3가지 모드로 구성했습니다.
+GenRank.com 개발 트랙 공모전(참가번호 1167) 출품용 **정적 웹 프로토타입 v2**입니다.
+순위표만 보여 주는 대시보드가 아니라, 동네 사장님이 **3분 안에 우리 가게의 AI 노출 상태를 진단하고 오늘 할 일을 갖고 나가도록** 만든 흐름입니다.
 
-| 모드 | 하는 일 |
+| 도구 | 하는 일 |
 |---|---|
-| **01 🎯 AI 1위 맞히기 퀴즈** | 선택한 업종(또는 제주 우리 동네)에서 AI 6곳이 가장 많이 꼽은 1위를 먼저 예측 → 정답·순위표·지난주 대비 변동 확인 → 점수·연속 정답 기록, 공유 문구 복사 |
-| **02 📊 온도차 매트릭스** | 같은 업종인데 AI 6곳이 각각 누굴 먼저 말하는지 히트맵으로 비교. “AI별 1위”, “가장 큰 온도차”, “이번 주 최고 상승” 자동 인사이트 |
-| **03 🔍 인용 출처 & 사장님 처방전** | AI가 실제로 근거로 삼은 출처 도메인 TOP 8과 인용된 대표 페이지, 출처 유형 비중, 데이터에서 자동 생성한 실행 체크리스트(진행률 저장), AI 6곳의 실제 답변 비교(제주 지역 답변 포함) |
+| **00 AI 추천 준비도 진단기 (0~100점)** | Hero 바로 아래 핵심 도구. 업종·지역(전국/제주)을 고르고 GenRank 실제 인용 출처·편차 수치에 근거한 6문항에 예/아니오로 답하면 실시간으로 0~100점 + 놓치고 있는 핵심 가중치 TOP 3 + 오늘 실행할 처방전 요약(복사·PDF 인쇄)이 계산됩니다 |
+| **01 AI 1위 맞히기 퀴즈** | 선택한 업종(또는 제주 우리 동네)에서 AI 6곳이 가장 많이 꼽은 1위를 먼저 예측 → 정답·순위표·지난주 대비 변동 확인 → 점수·연속 정답 기록, 공유 문구 복사 |
+| **02 온도차 매트릭스** | 같은 업종인데 AI 6곳이 각각 누굴 먼저 말하는지 히트맵으로 비교. “AI별 1위”, “가장 큰 온도차”, “이번 주 최고 상승” 자동 인사이트 |
+| **03 인용 출처 & 사장님 처방전** | AI가 실제로 근거로 삼은 출처 도메인 TOP 8과 인용된 대표 페이지, 출처 유형 비중, 데이터에서 자동 생성한 실행 체크리스트(진행률 저장), AI 6곳의 실제 답변 비교(제주 지역 답변 포함) |
 
 **모든 데이터의 출처: [GenRank.com](https://www.genrank.com) — 한국어 인덱스(`language=ko`), API v2.**
+
+### v2 업그레이드 요약 (예선 1차 감점 5가지 해결)
+
+1. **정적 프리렌더(SSR-style)** — `scripts/build_pages.py`가 `data/snapshot.json`으로 `index.html`과 모든 하위 페이지를 미리 렌더링합니다. **JavaScript 없이 `curl`만으로도** 최신 회차(2026-12-27)·방법론 v7.3·질문 2,939건·8개 업종 TOP 10·제주 반전 수치(커피 템플 33.3% / 128곳)·AI 6곳 온도차 매트릭스 `<table>`·`blog.naver.com` 인용 출처 TOP 8·인용률 89.6%·처방전 체크리스트·실제 AI 답변이 그대로 읽힙니다. `"불러오는 중"` 같은 빈 로딩 문구는 없습니다. JS는 프리렌더된 DOM 위에서 상호작용(진단 계산·퀴즈·필터·체크 저장)만 이어받고, `snapshot.json` 재로드 실패·빈 데이터에는 안내 배너와 **다시 불러오기** 버튼을 띄웁니다(정적 데이터는 그대로 노출).
+2. **독창성 — 「우리 가게 AI 추천 준비도 진단기 (0~100점)」** — Hero 바로 아래로 승격. 6문항 가중치는 업종별 GenRank 실제 지표(블로그 인용 비중·지도/리뷰 비중·AI별 언급률 온도차·공식 사이트 비중·지역 언급 여유·인용률)를 합계 100%로 정규화해 계산하며, 문항마다 실측 근거 수치를 표시합니다.
+3. **GenRank.com 원문 딥링크** — 모든 업종·지역·출처·질문 섹션에 실제로 열리는 `https://www.genrank.com/ko-kr/...` 링크를 붙였습니다. (`/ko-kr/c/{업종}`, `/ko-kr/c/{업종}/r/jeju`, `/ko-kr/r/jeju`, `/ko-kr/q/{질문}`, `/ko-kr/e/{업체}`, `/ko-kr/sources` — 실브라우저·크롤러로 HTTP 200 확인 후 사용)
+4. **개별 SEO 페이지 9개** — `cafe/ korean/ hair/ dental/ gym/ studycafe/ pet/ nail/ jeju/` 각각 고유 `<title>`·`<meta description>`·`<link rel="canonical">`·Open Graph·Twitter Card·JSON-LD(`Dataset`/`WebApplication`/`FAQPage`) + 상단 내부 네비게이션(`<a href="../cafe/">`). `assets/og-image.png`(1200×630), `sitemap.xml`, `robots.txt` 포함.
+5. **디자인·안정성** — 업종 이모지를 전부 인라인 SVG 라인 아이콘으로 교체, 인쇄(PDF) 전용 스타일, 접근성 속성 보강.
 
 ---
 
 ## 1. 문제와 사용자
 
 동네 카페·미용실·치과·헬스장·스터디카페를 운영하는 사장님은 손님이 AI에게 “○○ 추천해 줘”라고 묻는 시대에 **왜 내 가게가 아니라 경쟁사(또는 전국 프랜차이즈)만 불리는지** 알 수 없습니다.
-「AI 사장님 레이더」는 이 질문을 세 단계로 풀어 줍니다.
+「AI 사장님 레이더」는 이 질문을 네 단계로 풀어 줍니다.
 
+0. **진단(준비도 진단기)** — “우리 가게는 AI가 읽을 준비가 됐나?” 6문항 → 0~100점
 1. **예측(퀴즈)** — “AI 6곳이 꼽은 1위가 누굴까?”를 먼저 맞혀 보며 AI 추천의 실제 지형을 체감
 2. **진단(매트릭스)** — AI마다 답이 갈리는 지점, 한쪽 AI는 거의 언급하지 않는 “온도차” 확인
 3. **처방(출처 + 체크리스트)** — AI가 인용한 출처(블로그·공식 홈페이지·디렉터리·SNS 등)를 근거로, 오늘 바로 손볼 수 있는 할 일을 체크리스트로 제공
@@ -101,42 +111,57 @@ data/snapshot.json
    └─ regional  : (제주 대상 4개 업종) 지역 질문 · 4주 집계 리더보드 · 모델별 1위 · 응답 요약
 ```
 
+### 생성 파일 구조 (v2)
+```
+index.html                 메인 대시보드 (진단기 + 8개 업종 전체 프리렌더)
+cafe/ … nail/ index.html   업종별 SEO 랜딩 (8개)
+jeju/index.html            제주 전용 SEO 랜딩
+assets/og-image.png        1200×630 OG/Twitter 카드
+sitemap.xml · robots.txt
+styles.css · app.js · data/snapshot.json
+scripts/fetch_data.py · scripts/build_pages.py · scripts/make_og.py
+```
+
 ---
 
-## 5. 로컬 실행
+## 5. 로컬 실행 · 정적 페이지 빌드
 
-정적 파일만으로 동작합니다. `file://`로 열면 `fetch()`가 막히므로 반드시 로컬 HTTP 서버를 사용하세요.
+`scripts/build_pages.py`가 `data/snapshot.json`을 읽어 모든 HTML·`sitemap.xml`·`robots.txt`를 **정적 프리렌더**합니다. 스냅샷을 갱신했다면 반드시 빌드를 다시 실행하세요.
 
 ```bash
 cd work/genrank-radar
+python3 scripts/build_pages.py      # index.html + 9개 하위 페이지 + sitemap.xml + robots.txt 생성
+python3 scripts/make_og.py          # assets/og-image.png (1200×630) 재생성 (필요할 때)
 python3 -m http.server 8000
 # 브라우저에서 http://localhost:8000 접속
 ```
 
 - 외부 CDN·폰트·라이브러리 의존성 **0** (순수 HTML/CSS/Vanilla JS + 로컬 `snapshot.json`).
-- 퀴즈 기록·처방전 체크·마지막 선택 업종은 `localStorage`에 저장됩니다.
-- 딥링크: `#cat=places-cafes&tab=report&region=jeju` 형태로 업종·모드·지역을 공유할 수 있습니다.
+- **JS 없이도 본문 데이터가 그대로 보입니다.** JS는 진단기 계산·퀴즈·업종/지역/탭 전환·체크리스트 저장·복사/인쇄만 담당합니다.
+- 퀴즈 기록·처방전 체크·진단 답변·마지막 선택은 `localStorage`에 저장됩니다.
+- 딥링크: `#cat=places-cafes&tab=report&region=jeju`, `#diagnose`.
 
 ---
 
-## 6. 배포 (1분, 무료)
+## 6. 배포 (GitHub Pages)
 
-빌드 과정이 없습니다. 이 폴더(또는 저장소 루트)를 그대로 올리면 됩니다.
+```bash
+git add -A && git commit -m "…" && git push origin main
+# https://royvisionholdings-netizen.github.io/ai-local-signal/  (branch main / root)
+```
 
-- **GitHub Pages**: 저장소에 푸시 → Settings → Pages → Branch `main` / root → `https://<user>.github.io/<repo>/`
-- **Cloudflare Pages / Vercel**: Framework preset `None`, 빌드 명령 없음, Output directory `.` (또는 `work/genrank-radar`)
-- 배포 전 확인: `data/snapshot.json`, `index.html`, `styles.css`, `app.js`만 있으면 충분합니다. `.cache/`·`.env`는 올리지 마세요.
+- 배포 전 확인: `data/snapshot.json`, 프리렌더된 `index.html`·`cafe/`…`jeju/`·`styles.css`·`app.js`·`assets/og-image.png`·`sitemap.xml`·`robots.txt`. `.cache/`·`.env`·`.cacheqa_extra.py`는 올리지 마세요.
+- 검증 예: `curl -s https://royvisionholdings-netizen.github.io/ai-local-signal/ | grep -c "불러오는 중"` → 0, 안에 `컴포즈커피`·`196.2`·`커피 템플`·`blog.naver.com`·`89.6%`·`genrank.com/` 포함.
 
 ---
 
-## 7. QA 기록 (2026-12-31)
+## 7. QA 기록 (v2, 2026-12-31)
 
-- **PC 1440×1000(대표 컷 1440×1550) · 1920×1080 / 모바일 390×844 · 360 · 320** Playwright(Chromium) 검수: 콘솔 에러 0건, 페이지 에러 0건, 실패 요청 0건, 가로 오버플로 0건(매트릭스는 내부 가로 스크롤).
-- 세 모드(퀴즈·매트릭스·처방전)를 업종 8개·전국/제주 전환에서 모두 클릭·전환해 검증. 정답/오답 판정, 다시 풀기, 다음 업종, 딥링크, 공유 문구 클립보드 복사, 처방전 체크 저장·복사, 답변 펼치기, 제주 데이터 없는 업종의 지역 버튼 비활성화까지 동작 확인.
-- 대표 스크린샷
-  - `downloads/genrank-radar-pc-quiz-20261231.png`
-  - `downloads/genrank-radar-pc-report-20261231.png`
-  - `downloads/genrank-radar-mobile-20261231.png`
+- **로컬 Playwright(Chromium) 검수**: 콘솔 에러 0건, 페이지 에러 0건, 실패 요청 0건, PC 1440 · 모바일 390 가로 오버플로 0건(하위 9개 페이지 포함).
+- 진단기: 6문항 모두 예 → 100점, 일부 예/아니오 → 부분 점수·TOP 3 누락 가중치 갱신, 업종/지역 변경 시 문항·가중치 재계산, 처방전 복사·인쇄(`window.print`) 호출 확인.
+- 퀴즈 정답/오답 판정·다시 풀기(보기 재섞기)·다음 업종·매트릭스 이동·공유 복사, 처방전 체크 저장·복사, 답변 펼치기, 제주 데이터 없는 업종의 지역 버튼 비활성화 확인.
+- `snapshot.json` 요청을 강제로 실패시켜 **오류 복구 UI** 확인: 안내 배너 표시 + 정적 데이터 8개 업종 그대로 노출 + 진단기는 계속 동작 → **다시 불러오기** 클릭 시 정상 복귀.
+- 원격 브라우저 라이브 검증 스크린샷: `downloads/genrank-radar-v2-live-20261231.png`
 - 보안 검사: 키 접두 문자열 전수 grep 0건, 실제 고객사 상호·보험 상담 채널명 미포함.
 
 ---
@@ -153,7 +178,8 @@ python3 -m http.server 8000
 
 - 주 1회 갱신되는 한국어 인덱스 스냅샷(수집일 2026-12-31, 최신 완료 회차 2026-12-27)입니다. 중간에 수치가 바뀌지 않습니다.
 - 제주 지역 집계는 자체 합산이며, 지역별 인용 출처·AI별 가중 순위는 API에서 제공하지 않아 전국 기준으로 표기합니다.
-- 다음 단계: GitHub 공개 저장소 배포 → 90초 시연 영상(퀴즈 → 매트릭스 → 처방전 흐름) 제작 → 제주 지역 사장님 대상 피드백 반영.
+- 진단기 점수는 공모전 출품용 자체 진단 지표이며 GenRank.com 공식 점수가 아닙니다(가중치 산정 근거를 문항마다 표시).
+- 다음 단계: 제주 지역 사장님 대상 피드백 반영 → 업종 확장 → 진단 결과 공유 카드 이미지.
 
 ---
 
