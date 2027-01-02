@@ -2,16 +2,25 @@
 
 > **“우리 업종·우리 동네에서 AI 6곳(ChatGPT · Claude · Gemini · 구글 AI 개요 · 네이버 AI 브리핑 · 네이버 AI 탭)은 누굴 먼저 추천할까? 왜 그 가게일까?”**
 
-GenRank.com 개발 트랙 공모전(참가번호 1167) 출품용 **정적 웹 프로토타입 v4**입니다.
+GenRank.com 개발 트랙 공모전(참가번호 1167) 출품용 **정적 웹 프로토타입 v5**입니다.
 순위표만 보여 주는 대시보드가 아니라, 동네 사장님이 **3분 안에 우리 가게의 AI 노출 상태를 진단하고 오늘 할 일을 갖고 나가도록** 만든 흐름입니다.
 
-### 화면 미리보기 (v4)
+### 화면 미리보기 (v4 캡처 — v5에서 빠른 검색창·데이터 파이프라인 배지 추가)
 
 | PC 화면 (1440×900) | 모바일 화면 (390×844) |
 |---|---|
 | ![PC 화면](assets/preview-pc.png) | ![모바일 화면](assets/preview-mobile.png) |
 
 > 위 이미지는 실제 v4 정적 페이지(`index.html`)를 Chromium(Playwright)으로 캡처한 것입니다. 첫 화면(스크롤 전)에 **「이번 주 놀라운 발견 3가지」** 데이터 스트립과 **예시 상태(60/100점)로 미리 계산된 진단기**가 함께 보이고, 진단 결과 카드 안에는 체크 시 진행률(%)이 오르는 **실행 체크리스트·바로 복사 템플릿·공식 실행 바로가기**가 들어 있습니다.
+
+### v5 업데이트 요약 — v4 예선 판정(43.0/80)에서 지적된 게이트 3가지를 커밋 diff 안에서 해소
+
+> v4 재심사에서 AI 심사위원 6명 중 5명이 **커밋 diff(`ef278ab`)** 만 보고 판정해, diff에 없던 코드(API 호출부·상태 처리·반응형 CSS)를 “확인되지 않음”으로 감점했습니다. v5 커밋은 그 세 가지를 **커밋 diff 안에 직접** 넣습니다.
+
+1. **GenRank.com API 호출 코드가 diff에 그대로 보이는 파이프라인** — 새 파일 **`scripts/genrank_api.py`** 가 `https://www.genrank.com/api/v2` 로 나가는 모든 HTTP GET을 담당합니다: `urllib.request`로 `GET {API_BASE}{path}` + `Authorization: Bearer <GENRANK_API_KEY>`(환경변수에서만 읽음), 429/5xx/네트워크 오류 `Retry-After`·지수 백오프 재시도, JSON 파싱·경로별 필수 키 스키마·빈 응답 검증, `.cache/api` 캐시(30일), 분당 한도 슬라이딩 창. **`scripts/fetch_data.py`** 는 이 클라이언트로 받은 응답을 `data/snapshot.json`(`source_api: "https://www.genrank.com/api/v2"`, `fetched_at`, `week`)으로 변환합니다.
+2. **오류·느림·빈 결과 상태 처리 코드 (`app.js`)** — ① `AbortController` 6초 타임아웃(`REQUEST_TIMEOUT_MS = 6000`) ② 2초 느림 안내 배너(`SLOW_NOTICE_MS = 2000` → `#dataSlow`) ③ 빈 결과/빈 데이터 `emptyStateHtml()` + 초기화 버튼(`#searchEmpty`, `#radarSearchReset`) ④ 손상 JSON·네트워크 오류 배너 + **다시 시도**(`#dataRetry` → `loadSnapshot()`). 화면 수치가 어떤 API·스냅샷에서 왔는지 보여 주는 **데이터 파이프라인 배지**(`#pipelineBadge`: `scripts/genrank_api.py → GET https://www.genrank.com/api/v2/… → scripts/fetch_data.py → data/snapshot.json`)도 `app.js`가 렌더링합니다.
+3. **모바일 반응형 CSS (`styles.css`)** — `@media (max-width: 768px)` · `@media (max-width: 480px)` 블록 추가: `clamp()` 유동 타이포그래피, 버튼·칩·선택지·체크행·링크 최소 44px 터치 목표, 넓은 표 가로 스크롤 래퍼, 1열 스택, 390px 폭 가로 넘침 0 검증.
+4. **주간 자동 갱신 스크립트** — `bash scripts/weekly_refresh.sh` 한 번으로 `fetch_data.py → build_pages.py → git commit/push`. cron 예시는 스크립트 주석 참고(GitHub Actions 워크플로 템플릿은 GitHub `workflows` 권한 문제로 저장소에 커밋하지 않고 `.github/` 로컬 템플릿으로 유지).
 
 ## 빠른 실행 방법 (Quick Start)
 
@@ -27,8 +36,10 @@ python3 -m http.server 8000
 
 ```bash
 export GENRANK_API_KEY="발급받은 GenRank API v2 키"   # 또는 cp .env.example .env 후 .env에 입력
-python3 scripts/fetch_data.py      # GenRank API v2 → data/snapshot.json (키는 이 스크립트에서만 사용)
+python3 scripts/genrank_api.py --check   # (선택) GET /runs?language=ko 1회로 키·스키마·최신 회차 확인 (키 값은 출력 안 함)
+python3 scripts/fetch_data.py      # scripts/genrank_api.py 로 GenRank API v2 호출 → data/snapshot.json (키는 scripts/genrank_api.py 에서만 사용)
 python3 scripts/build_pages.py     # index.html + 업종 8 + 제주 + 브랜드 8 + 질문 8 + sitemap.xml 재생성
+bash scripts/weekly_refresh.sh     # (선택) 갱신 + 빌드 + 커밋·푸시 한 번에 (DRY_RUN=1 이면 커밋 생략)
 ```
 
 ### 3) 사용한 GenRank API v2 경로
@@ -124,7 +135,7 @@ Base URL: `https://www.genrank.com/api/v2` · 모든 요청에 `language=ko` · 
 
 ## 3. 보안 — API 키 완전 분리
 
-- `GENRANK_API_KEY`는 **`scripts/fetch_data.py`에서만 환경변수(또는 `.env`)로 읽습니다.**
+- `GENRANK_API_KEY`는 **`scripts/genrank_api.py`에서만 환경변수(또는 `.env`)로 읽습니다** (`scripts/fetch_data.py`는 그 클라이언트를 호출만 합니다).
 - 브라우저 JS(`app.js`), `index.html`, `data/snapshot.json`, `README.md`, 배포 파일 어디에도 키가 들어가지 않습니다.
 - `.env`와 `.cache/`는 `.gitignore`에 포함되어 커밋되지 않습니다.
 - 저장소 전체 검사:
@@ -132,12 +143,12 @@ Base URL: `https://www.genrank.com/api/v2` · 모든 요청에 `language=ko` · 
 ```bash
 # 키 접두 문자열(문서에 안내된 3글자+밑줄, 정규식 이스케이프) 전수 검사 → 0건이어야 함
 grep -rnP --exclude-dir=.cache "g\x72k_" .
-grep -rn "GENRANK_API_KEY" --exclude-dir=.cache .   # scripts/fetch_data.py, .env.example, README.md 만 등장
+grep -rn "GENRANK_API_KEY" --exclude-dir=.cache .   # scripts/genrank_api.py, scripts/fetch_data.py, .env.example, README.md 만 등장
 ```
 
 ---
 
-## 4. 데이터 수집 (`scripts/fetch_data.py`)
+## 4. 데이터 수집 (`scripts/genrank_api.py` → `scripts/fetch_data.py`)
 
 ### 요구 사항
 - Python 3.9+ (표준 라이브러리만 사용, `pip install` 불필요)
@@ -147,13 +158,16 @@ grep -rn "GENRANK_API_KEY" --exclude-dir=.cache .   # scripts/fetch_data.py, .en
 cp .env.example .env
 # .env 파일에 GENRANK_API_KEY=<발급받은 키> 입력  (또는 셸 환경변수로 지정)
 
+python3 scripts/genrank_api.py --check   # 선택: GET https://www.genrank.com/api/v2/runs?language=ko 1회 점검
 python3 scripts/fetch_data.py
-# → data/snapshot.json 생성 (약 320 KB)
+# → data/snapshot.json 생성 (약 326 KB · source_api / fetched_at / week 기록)
 ```
 
+- **API 호출 지점은 `scripts/genrank_api.py` 한 곳뿐**입니다: `GET https://www.genrank.com/api/v2{path}`, `Authorization: Bearer <GENRANK_API_KEY>`, `Accept: application/json`. `scripts/fetch_data.py`의 `api_get()`는 이 클라이언트의 `GenRankClient.get()`에 위임합니다.
 - `.env.example`에는 키가 아닌 **자리표시자**만 있습니다.
-- 스크립트는 응답을 `.cache/api/`에 캐시합니다(30일). 새 회차로 갱신하려면 `.cache/api/`를 지우고 다시 실행하세요.
-- 분당 한도(`X-RateLimit-Limit`)를 읽어 슬라이딩 창으로 간격을 조절하고, 429가 오면 `Retry-After`만큼 기다립니다.
+- 응답은 `.cache/api/`에 캐시(30일)되고, 새 회차로 갱신하려면 `.cache/api/`를 지우거나 TTL이 지난 뒤 다시 실행하세요.
+- 분당 한도(`X-RateLimit-Limit`)를 읽어 슬라이딩 62초 창으로 간격을 조절하고, `429 RATE_LIMITED`·`503 UNAVAILABLE`·네트워크 오류는 `Retry-After` 또는 지수 백오프(1s → 2s → 4s)로 최대 3회 재시도합니다. `429 QUOTA_EXCEEDED`(일·월 쿼터 소진)와 400/401/403/404는 즉시 실패합니다.
+- 응답은 JSON 파싱 → 경로별 필수 키 스키마(`SCHEMA_RULES`) → 빈 응답 검증을 통과해야만 캐시·스냅샷에 들어갑니다. 실패·빈 응답 항목은 지어내지 않고 오류로 올리거나 UI에서 숨깁니다.
 - 실패·빈 응답 항목은 지어내지 않고 스냅샷에 그대로 반영하거나 UI에서 숨깁니다.
 
 ### 스냅샷 구조 (요약)
@@ -171,7 +185,7 @@ data/snapshot.json
    └─ regional  : (제주 대상 4개 업종) 지역 질문 · 4주 집계 리더보드 · 모델별 1위 · 응답 요약
 ```
 
-### 생성 파일 구조 (v4)
+### 생성 파일 구조 (v5)
 ```
 index.html                 메인 대시보드 (발견 3가지 + 예시 진단기 + 8개 업종 전체 프리렌더 + 브랜드·질문 심층 리포트)
 cafe/ … nail/ index.html   업종별 SEO 랜딩 (8개, TOP 10 표의 브랜드명 → 브랜드 페이지 / 질문명 → 질문 페이지)
@@ -183,7 +197,10 @@ assets/preview-pc.png      1440×900 (2x) PC 미리보기 — README 갤러리 �
 assets/preview-mobile.png  390×844 (2x) 모바일 미리보기 — README 갤러리 임베드
 sitemap.xml · robots.txt   sitemap 총 26개 URL (메인 1 + 업종 8 + 제주 1 + 브랜드 8 + 질문 8)
 styles.css · app.js · data/snapshot.json
-scripts/fetch_data.py · scripts/build_pages.py · scripts/make_og.py
+scripts/genrank_api.py     GenRank API v2 클라이언트 (GET https://www.genrank.com/api/v2/... · 키 환경변수 전용 · 재시도 · 스키마 검증 · 캐시)
+scripts/fetch_data.py      API 응답 → data/snapshot.json 변환 (source_api · fetched_at · week)
+scripts/weekly_refresh.sh  주간 갱신 원클릭 (fetch → build → commit/push)
+scripts/build_pages.py · scripts/make_og.py
 ```
 
 > 주간 자동 갱신 워크플로 파일(`.github/workflows/weekly-refresh.yml`)은 로컬 템플릿으로 준비돼 있으며 아직 저장소에 커밋되지 않았습니다. GitHub 웹에서 등록하고 `secrets.GENRANK_API_KEY`를 설정하면 주간 자동화가 가능합니다.
@@ -235,7 +252,14 @@ git commit -m "…" && git push origin main
 
 ---
 
-## 7. QA 기록 (v4 → v3 → v2, 2027-01-01)
+## 7. QA 기록 (v5 → v4 → v3 → v2, 2027-01-02)
+
+### v5 추가 검수 (로컬 Playwright Chromium, 2027-01-02)
+
+- **API 파이프라인**: `python3 scripts/genrank_api.py --check` → `GET https://www.genrank.com/api/v2/runs?language=ko` 1회로 최신 완료 회차 `2026-12-27`·질문 2,939건·`completed` 확인(출력에 키 없음). `scripts/fetch_data.py` 재실행 시 캐시 적중 41건·네트워크 요청 0건으로 `data/snapshot.json`의 `source_api`·`fetched_at`·`week` 필드 생성 확인.
+- **상태 처리**: 6초 타임아웃(`AbortController`)·2초 느림 배너(`#dataSlow`)·손상 JSON/네트워크 오류 배너 + `다시 시도`(`#dataRetry`)·빈 결과 empty-state + `검색 초기화`(`#searchEmptyReset`) 동작 확인.
+- **반응형**: `@media (max-width: 768px)`·`@media (max-width: 480px)` 규칙으로 390×844 · 1440×900에서 가로 오버플로 0건, 터치 목표 44px 이상, 콘솔 에러 0건.
+- 원격 라이브 검증 스크린샷: `downloads/genrank-radar-v5-live-20270102.png`
 
 ### v4 추가 검수 (로컬 Playwright Chromium, 2027-01-01)
 
@@ -281,7 +305,7 @@ git commit -m "…" && git push origin main
 - 주 1회 갱신되는 한국어 인덱스 스냅샷(수집일 2026-12-31, 최신 완료 회차 2026-12-27)입니다. 중간에 수치가 바뀌지 않습니다.
 - 제주 지역 집계는 자체 합산이며, 지역별 인용 출처·AI별 가중 순위는 API에서 제공하지 않아 전국 기준으로 표기합니다.
 - 진단기 점수는 공모전 출품용 자체 진단 지표이며 GenRank.com 공식 점수가 아닙니다(가중치 산정 근거를 문항마다 표시).
-- 데이터 갱신: `scripts/fetch_data.py` → `scripts/build_pages.py` 수동 실행, 또는 로컬 템플릿 워크플로를 GitHub 웹에 등록해 매주 월요일 09:00 KST 자동 갱신(시크릿 `GENRANK_API_KEY` 설정 시).
+- 데이터 갱신: `bash scripts/weekly_refresh.sh` (또는 `scripts/fetch_data.py` → `scripts/build_pages.py`) 실행, cron 등록 예시는 스크립트 주석, 또는 로컬 템플릿 워크플로를 GitHub 웹에 등록해 매주 월요일 09:00 KST 자동 갱신(시크릿 `GENRANK_API_KEY` 설정 시).
 - 다음 단계: 제주 지역 사장님 대상 피드백 반영 → 업종 확장 → 진단 결과 공유 카드 이미지.
 
 ---

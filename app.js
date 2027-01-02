@@ -1,8 +1,11 @@
 /* ==========================================================================
-   AI 사장님 레이더 v4 (AI Local Signal) — app.js
+   AI 사장님 레이더 v5 (AI Local Signal) — app.js
    정적 프리렌더(scripts/build_pages.py)된 DOM 위에서 상호작용만 이어받는다.
    - 진단기 계산, 퀴즈, 업종/지역/탭 전환, 체크리스트 저장, 복사/인쇄
    - 데이터: data/snapshot.json (정적) + #diagProfiles (빌드 시 삽입 JSON)
+   - v5 상태 처리: ① AbortController 6초 타임아웃 ② 2초 느림 안내 배너
+                  ③ 빈 결과/빈 데이터 empty-state + 초기화 버튼 ④ 손상 JSON·네트워크 오류 배너 + 다시 시도
+   - v5 데이터 파이프라인 배지(scripts/genrank_api.py → fetch_data.py → snapshot.json) · 빠른 검색
    ========================================================================== */
 (function () {
   'use strict';
@@ -730,6 +733,7 @@
       }
       if (t.closest('#diagPrint')) { renderDiagResultOnly(); window.print(); return; }
       if (t.closest('#dataRetry')) { loadSnapshot(); return; }
+      if (t.closest('#radarSearchReset') || t.closest('#searchEmptyReset')) { resetSearch(); return; }
       if (t.closest('#statQuestions')) { /* noop */ }
 
       var chip = t.closest('.cat-chip[data-cat]');
@@ -790,6 +794,12 @@
       else if (t.classList && t.classList.contains('exec-check')) onExecChange(t);
     });
 
+    // v5 빠른 검색 — 입력할 때마다 업종 칩 필터(0건이면 empty-state + 초기화 버튼)
+    document.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (t && t.id === 'radarSearch') filterCategories(t.value);
+    });
+
     document.addEventListener('keydown', function (ev) {
       var t = ev.target;
       if (!t || !t.classList || !t.classList.contains('tab')) return;
@@ -823,66 +833,212 @@
     if (inner) inner.innerHTML = diagResultHtml(profile, diagAnswersFor(profile), diagIsSample(profile));
   }
 
-  function showDataNotice(on, msg) {
-    var n = $('#dataNotice');
-    if (n) n.hidden = !on;
-    var m = $('#dataNoticeMsg');
-    if (m && msg) m.textContent = msg;
-  }
+  /* ======================================================================
+     v5 — 상태 처리(느림·타임아웃·빈 결과·오류), 빠른 검색, 데이터 파이프라인 배지
+     ====================================================================== */
+  var SNAPSHOT_URL = 'data/snapshot.json';
+  var REQUEST_TIMEOUT_MS = 6000;   // ① 이 시간을 넘기면 AbortController로 요청 중단
+  var SLOW_NOTICE_MS = 2000;       // ② 이 시간을 넘기면 느린 응답 안내 배너
+  var fetchSeq = 0;
+  var activeCtrl = null;
+
+  /* ② 느린 응답 안내 배너 — 응답이 SLOW_NOTICE_MS(2초) 넘게 없으면 #dataSlow 표시 */
   function showSlowNotice(on) {
     var n = $('#dataSlow');
     if (n) n.hidden = !on;
   }
 
-  /* ======================================================================
-     BOOT
-     ====================================================================== */
-  var fetchSeq = 0;
-  var activeCtrl = null;
+  /* ④ 오류 배너 — 손상 JSON·네트워크 오류·빈 데이터일 때 사유 + ‘다시 시도’(#dataRetry) */
+  function showDataNotice(on, msg) {
+    var n = $('#dataNotice');
+    if (n) n.hidden = !on;
+    var m = $('#dataNoticeMsg');
+    if (m && msg) m.textContent = msg;
+    var btn = $('#dataRetry');
+    if (btn) { btn.disabled = false; btn.textContent = '다시 시도'; }
+  }
 
+  function setRetrying(on) {
+    var btn = $('#dataRetry');
+    if (btn) { btn.disabled = !!on; if (on) btn.textContent = '재시도 중…'; else btn.textContent = '다시 시도'; }
+    var panel = $('#panel');
+    if (panel) panel.setAttribute('aria-busy', on ? 'true' : 'false');
+  }
+
+  /* ③ 빈 결과·빈 데이터 카드 — 안내 문구 + 초기화 버튼을 같은 모양으로 그린다 */
+  function emptyStateHtml(opts) {
+    return '<div class="empty-state" role="status">' +
+      '<span class="empty-ico" aria-hidden="true">⌕</span>' +
+      '<strong>' + escapeHtml(opts.title || '표시할 결과가 없습니다.') + '</strong>' +
+      '<p>' + escapeHtml(opts.message || '') + '</p>' +
+      (opts.actionLabel
+        ? '<button type="button" class="btn btn-line btn-sm" ' + (opts.actionAttr || '') + '>' + escapeHtml(opts.actionLabel) + '</button>'
+        : '') +
+      '</div>';
+  }
+
+  /* 데이터 파이프라인 배지 — 화면 수치가 어떤 API 호출·스냅샷에서 왔는지 함께 보여 준다 */
+  function renderPipelineBadge(data) {
+    var anchor = $('#dataSlow');
+    var host = anchor ? anchor.parentNode : null;
+    if (!host) return;
+    var el = $('#pipelineBadge');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pipelineBadge';
+      el.className = 'pipeline-badge';
+      el.setAttribute('role', 'note');
+      host.insertBefore(el, host.firstChild);
+    }
+    var api = (data && data.source_api) || 'https://www.genrank.com/api/v2';
+    var week = (data && (data.week || data.week_start)) || '';
+    var fetched = (data && data.fetched_at) || '';
+    var generated = (data && data.generated_at) || '';
+    var nCats = (data && data.categories) ? data.categories.length : 0;
+    el.innerHTML =
+      '<span class="pb-dot" aria-hidden="true"></span>' +
+      '<strong class="pb-title">GenRank API v2 데이터 파이프라인</strong>' +
+      '<span class="pb-flow">' +
+        '<code>scripts/genrank_api.py</code><i aria-hidden="true">→</i>' +
+        '<code>GET ' + escapeHtml(api) + '/…</code><i aria-hidden="true">→</i>' +
+        '<code>scripts/fetch_data.py</code><i aria-hidden="true">→</i>' +
+        '<code>data/snapshot.json</code>' +
+      '</span>' +
+      '<span class="pb-meta">' +
+        (week ? escapeHtml(String(week)) + ' 회차 · ' : '') +
+        '업종 ' + nCats + '개' +
+        (fetched ? ' · API 응답 ' + escapeHtml(String(fetched)) : '') +
+        (generated ? ' · 스냅샷 생성 ' + escapeHtml(String(generated)) : '') +
+        ' · API 키는 서버 스크립트의 환경변수에서만 사용' +
+      '</span>';
+  }
+
+  /* 빠른 검색 — 업종 칩·순위 브랜드명·지역 1위를 한 번에 거른다. 0건이면 empty-state + 초기화 버튼 */
+  function enhanceSearch() {
+    var rail = $('#catRail');
+    if (!rail || $('#radarSearch')) return;
+    var box = document.createElement('div');
+    box.className = 'radar-search';
+    box.setAttribute('role', 'search');
+    box.innerHTML =
+      '<label for="radarSearch">우리 가게·업종 빠른 찾기</label>' +
+      '<input id="radarSearch" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" ' +
+        'placeholder="가게 이름·업종 검색 (예: 컴포즈커피, 치과)" aria-describedby="searchCount">' +
+      '<button type="button" class="btn btn-line btn-sm" id="radarSearchReset" hidden>검색 초기화</button>' +
+      '<span class="search-count" id="searchCount" aria-live="polite"></span>';
+    rail.parentNode.insertBefore(box, rail);
+    var empty = document.createElement('div');
+    empty.id = 'searchEmpty';
+    empty.className = 'search-empty';
+    empty.hidden = true;
+    rail.parentNode.insertBefore(empty, rail.nextSibling);
+  }
+
+  function searchHaystack(chip) {
+    var parts = [chip.textContent || ''];
+    var c = catByKey(chip.getAttribute('data-cat'));
+    if (c) {
+      parts.push(c.label || '', c.name || '', c.name_en || '');
+      ((c.rankings && c.rankings.top) || []).forEach(function (r) { parts.push(r.name || ''); });
+      ((c.matrix && c.matrix.rows) || []).forEach(function (r) { parts.push(r.name || ''); });
+      ((c.regional && c.regional.leaders) || []).forEach(function (r) { parts.push(r.name || ''); });
+    }
+    return parts.join(' ').toLowerCase();
+  }
+
+  function filterCategories(rawQuery) {
+    var query = String(rawQuery || '').trim();
+    var q = query.toLowerCase();
+    var chips = $$('.cat-chip');
+    var shown = 0;
+    chips.forEach(function (chip) {
+      var match = !q || searchHaystack(chip).indexOf(q) !== -1;
+      chip.hidden = !match;
+      if (match) shown++;
+    });
+    var count = $('#searchCount');
+    if (count) count.textContent = q ? ('검색 결과 ' + shown + '개 업종') : '';
+    var resetBtn = $('#radarSearchReset');
+    if (resetBtn) resetBtn.hidden = !q;
+    var empty = $('#searchEmpty');
+    if (empty) {
+      if (q && shown === 0) {
+        empty.innerHTML = emptyStateHtml({
+          title: '검색 결과가 없습니다.',
+          message: '‘' + query + '’와 일치하는 업종·가게가 없습니다. 다른 가게 이름이나 업종으로 검색해 보세요.',
+          actionLabel: '검색 초기화',
+          actionAttr: 'id="searchEmptyReset"'
+        });
+        empty.hidden = false;
+      } else {
+        empty.hidden = true;
+        empty.innerHTML = '';
+      }
+    }
+  }
+
+  function resetSearch() {
+    var input = $('#radarSearch');
+    if (input) { input.value = ''; input.focus(); }
+    filterCategories('');
+  }
+
+  /* ======================================================================
+     BOOT — 스냅샷 로드 (① 6초 타임아웃 · ② 2초 느림 안내 · ③ 빈 데이터 · ④ 손상 JSON/네트워크 오류 + 다시 시도)
+     ====================================================================== */
   function failSnapshot(err, timedOut) {
-    // 정적 프리렌더 데이터는 그대로 보이도록 js 클래스를 빼고 안내를 띄운다.
+    // 정적 프리렌더 데이터는 그대로 보이도록 js 클래스를 빼고 안내 배너를 띄운다.
     document.documentElement.classList.remove('js');
-    var isAbort = !!timedOut || !!(err && (err.name === 'AbortError' || /abort/i.test(String(err.message || ''))));
-    var reason = isAbort ? '응답이 6초를 넘어 요청을 멈췄어요.' : ('데이터를 불러오지 못했어요(' + ((err && err.message) || '네트워크 오류') + ').');
-    showDataNotice(true, reason + ' 아래 GenRank 정적 데이터는 그대로 볼 수 있습니다. 잠시 후 ‘다시 시도’를 눌러 주세요.');
-    if (window.console && console.warn) console.warn('[radar] snapshot load failed:', (err && err.message) ? err.message : err);
+    var msg = (err && err.message) || '네트워크 오류';
+    var isAbort = !!timedOut || !!(err && err.name === 'AbortError') || /abort|timeout/i.test(String(msg));
+    var isEmpty = /빈 스냅샷|빈 데이터/.test(msg);
+    var isMalformed = /JSON|형식/.test(msg);
+    var reason;
+    if (isAbort) reason = '응답이 ' + (REQUEST_TIMEOUT_MS / 1000) + '초를 넘어 요청을 멈췄어요.';
+    else if (isEmpty) reason = '스냅샷 데이터가 비어 있어요.';
+    else if (isMalformed) reason = '스냅샷 파일이 손상됐거나 형식이 달라요.';
+    else reason = '데이터를 불러오지 못했어요(' + msg + ').';
+    showDataNotice(true, reason + ' 아래 GenRank 정적 데이터는 그대로 볼 수 있습니다. ‘다시 시도’를 누르면 다시 요청합니다.');
+    if (window.console && console.warn) console.warn('[radar] snapshot load failed:', msg);
     return false;
   }
 
   function loadSnapshot() {
     var seq = ++fetchSeq;
-    if (activeCtrl) { try { activeCtrl.abort(); } catch (e) { /* ignore */ } activeCtrl = null; }
+    if (activeCtrl) { try { activeCtrl.abort(); } catch (e) { /* 이전 요청 정리 */ } activeCtrl = null; }
     var ctrl = null;
     try { if (typeof AbortController !== 'undefined') ctrl = new AbortController(); } catch (e) { ctrl = null; }
     activeCtrl = ctrl;
     var timedOut = false;
     showSlowNotice(false);
     showDataNotice(false);
+    setRetrying(true);
 
-    // 2초 이상 느리면 안내, 6초가 지나면 AbortController 로 요청을 멈춘다.
+    // ② 2초 넘게 응답이 없으면 느림 안내 배너
     var slowTimer = setTimeout(function () {
       if (seq === fetchSeq) showSlowNotice(true);
-    }, 2000);
+    }, SLOW_NOTICE_MS);
+    // ① 6초가 지나면 AbortController로 요청을 중단하고 타임아웃 오류로 처리
     var abortTimer = ctrl ? setTimeout(function () {
       if (seq !== fetchSeq) return;
       timedOut = true;
       try { ctrl.abort(); } catch (e) { /* ignore */ }
-    }, 6000) : null;
+    }, REQUEST_TIMEOUT_MS) : null;
 
     var opts = { cache: 'no-store' };
     if (ctrl) opts.signal = ctrl.signal;
 
-    return fetch('data/snapshot.json', opts)
+    return fetch(SNAPSHOT_URL, opts)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.text();
       })
       .then(function (txt) {
-        // 손상(비JSON)·빈 데이터 가드
+        // ④ 손상(비JSON)·빈 데이터·형식 오류 가드
         var data;
         try { data = JSON.parse(txt); } catch (e) { throw new Error('손상된 스냅샷 JSON'); }
-        if (!data || !Array.isArray(data.categories) || !data.categories.length) throw new Error('빈 스냅샷');
+        if (!data || typeof data !== 'object') throw new Error('빈 스냅샷');
+        if (!Array.isArray(data.categories) || !data.categories.length) throw new Error('빈 스냅샷(업종 0개)');
         if (!data.week_start || !data.categories[0] || !data.categories[0].rankings || !Array.isArray(data.categories[0].rankings.top)) {
           throw new Error('스냅샷 형식 오류');
         }
@@ -892,7 +1048,10 @@
         if (seq !== fetchSeq) return false;
         try {
           snap = data;
+          showSlowNotice(false);
           showDataNotice(false);
+          renderPipelineBadge(data);
+          enhanceSearch();
           document.documentElement.classList.add('js');
           $$('[data-copy-rx]').forEach(function (b) { b.hidden = false; });
           $$('[data-expand]').forEach(function (b) { b.hidden = false; });
@@ -921,6 +1080,7 @@
           clearTimeout(slowTimer);
           if (abortTimer) clearTimeout(abortTimer);
           showSlowNotice(false);
+          setRetrying(false);
           activeCtrl = null;
         }
         return v;
@@ -932,6 +1092,8 @@
       var el = $('#diagProfiles');
       profiles = el ? JSON.parse(el.textContent) : {};
     } catch (e) { profiles = {}; }
+    enhanceSearch();
+    renderPipelineBadge(null);
     bindEvents();
     renderDiag(true); // 진단기는 snapshot 없이도 즉시 동작
     loadSnapshot().then(function (ok) {

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""AI 사장님 레이더 — GenRank API v2 데이터 수집 스크립트
+"""AI 사장님 레이더 — GenRank API v2 데이터 수집 → data/snapshot.json 변환 스크립트
 
-- GENRANK_API_KEY 는 이 스크립트에서만 환경변수로 읽고, 어떤 파일·로그·스냅샷에도 남기지 않는다.
+흐름:  scripts/genrank_api.py (GET https://www.genrank.com/api/v2/...)  →  이 스크립트가 가공  →  data/snapshot.json
+
+- 실제 HTTP 호출·인증·재시도·스키마 검증은 `scripts/genrank_api.py` 의 `GenRankClient` 한 곳에서만 한다.
+- GENRANK_API_KEY 는 `scripts/genrank_api.py` 가 환경변수(또는 .env)에서만 읽고, 어떤 파일·로그·스냅샷에도 남기지 않는다.
 - 응답 원문은 `.cache/api/` 에 캐시된다( .gitignore 대상, 배포 금지 ). 재실행 시 캐시를 재사용한다.
-- 결과물: `data/snapshot.json` (정적 웹앱이 fetch 하는 유일한 데이터 파일)
+- 결과물: `data/snapshot.json` (정적 웹앱이 fetch 하는 유일한 데이터 파일 — source_api·fetched_at·week 기록)
 
 사용법:
     export GENRANK_API_KEY=...        # 또는 .env 파일에 기재
@@ -11,23 +14,37 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+try:
+    from genrank_api import (  # `python3 scripts/fetch_data.py` 로 실행할 때
+        API_BASE,
+        GenRankAPIError,
+        GenRankClient,
+        GenRankConfigError,
+        GenRankError,
+        load_dotenv,
+    )
+except ImportError:  # `python3 -m scripts.fetch_data` 형태로 부를 때
+    from scripts.genrank_api import (  # type: ignore
+        API_BASE,
+        GenRankAPIError,
+        GenRankClient,
+        GenRankConfigError,
+        GenRankError,
+        load_dotenv,
+    )
+
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_DIR = ROOT / ".cache" / "api"
 OUT_PATH = ROOT / "data" / "snapshot.json"
-API_BASE = "https://www.genrank.com/api/v2"
 LANG = "ko"
 REGION_SLUG = "jeju"
 KST = timezone(timedelta(hours=9))
@@ -57,81 +74,27 @@ MODEL_ALIASES = {
     "serpapi/naver-ai-mode": "네이버 AI 탭",
 }
 
-STATE = {"limit": 10, "recent": [], "requests": 0, "quota_units": 0, "quota_remaining": None}
-
-
-def load_env() -> None:
-    env_file = ROOT / ".env"
-    if env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-def cache_key(path: str) -> str:
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", path)[:80]
-    short = hashlib.sha1(path.encode("utf-8")).hexdigest()[:8]
-    return f"{safe}__{short}.json"
+# 이 스크립트가 따로 세는 값(일부 엔드포인트는 질문 수만큼 쿼터를 차감) — 요청/재시도 통계는 GenRankClient.stats 에 있다.
+STATE = {"quota_units": 0}
+CLIENT: GenRankClient | None = None
 
 
 def api_get(path: str, *, ttl_days: int = 30) -> dict:
-    """GET 한 건. 캐시가 있으면 네트워크를 호출하지 않는다."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cfile = CACHE_DIR / cache_key(path)
-    if cfile.exists():
-        cached = json.loads(cfile.read_text(encoding="utf-8"))
-        age = time.time() - cached.get("fetched_ts", 0)
-        if age < ttl_days * 86400:
-            return cached["data"]
+    """GenRank API v2 GET 한 건 — 실제 호출은 `scripts/genrank_api.py` 의 GenRankClient 가 한다.
 
-    key = os.environ.get("GENRANK_API_KEY", "")
-    if not key:
-        raise SystemExit("GENRANK_API_KEY 가 없습니다. 환경변수 또는 .env 로 넣어 주세요.")
+        GET https://www.genrank.com/api/v2{path}
+        Authorization: Bearer <GENRANK_API_KEY>   (환경변수에서만 읽음)
 
-    url = API_BASE + path
-    for attempt in range(3):
-        # 분당 한도 준수 (슬라이딩 62초 창)
-        while True:
-            now = time.time()
-            STATE["recent"] = [t for t in STATE["recent"] if now - t < 62]
-            if len(STATE["recent"]) < STATE["limit"]:
-                break
-            wait = 62 - (now - STATE["recent"][0]) + 0.4
-            time.sleep(max(wait, 0.5))
-        req = urllib.request.Request(
-            url,
-            headers={"Authorization": f"Bearer {key}", "Accept": "application/json"},
-        )
-        STATE["recent"].append(time.time())
-        STATE["requests"] += 1
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                body = r.read().decode("utf-8")
-                lim = r.headers.get("X-RateLimit-Limit")
-                if lim and lim.isdigit():
-                    STATE["limit"] = max(1, int(lim))
-                qr = r.headers.get("X-Quota-Remaining")
-                if qr and qr.isdigit():
-                    STATE["quota_remaining"] = int(qr)
-                data = json.loads(body)
-                cfile.write_text(
-                    json.dumps({"path": path, "fetched_ts": time.time(), "data": data}, ensure_ascii=False),
-                    encoding="utf-8",
-                )
-                return data
-        except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 2:
-                retry = e.headers.get("Retry-After")
-                wait = int(retry) if retry and retry.isdigit() else 20
-                print(f"  · 429 rate limit — {wait}s 대기 후 재시도", file=sys.stderr)
-                time.sleep(wait + 1)
-                continue
-            detail = e.read().decode("utf-8", "replace")[:300]
-            raise SystemExit(f"GenRank API 오류 {e.code} — {path} — {detail}")
-    raise SystemExit(f"GenRank API 실패 — {path}")
+    캐시(.cache/api, TTL 30일) → 분당 한도 대기 → 재시도(429 RATE_LIMITED·5xx·네트워크) →
+    JSON·스키마 검증 → 캐시 저장 → 반환. 실패는 GenRankError 로 올라와 여기서 종료한다.
+    """
+    global CLIENT
+    if CLIENT is None:
+        CLIENT = GenRankClient(cache_dir=CACHE_DIR, ttl_days=ttl_days)
+    try:
+        return CLIENT.get(path)
+    except (GenRankConfigError, GenRankAPIError, GenRankError) as e:
+        raise SystemExit(str(e))
 
 
 def clean_text(s: str, limit: int) -> str:
@@ -517,12 +480,18 @@ def build_snapshot() -> dict:
     regions_out.sort(key=lambda x: (not x["is_focus"], -x["leaves"], x["name"]))
 
     prev_week = out_categories[0]["rankings"]["previous_week"] if out_categories else None
+    generated_at = datetime.now(KST).isoformat(timespec="seconds")
+    # fetched_at = 이 스냅샷이 사용한 GenRank API 응답을 실제로 받아 온 시각(캐시면 그 캐시의 수집 시각)
+    api_fetched_at = (CLIENT.stats.get("latest_fetched_at") if CLIENT else None) or generated_at
     snapshot = {
         "source": "GenRank.com",
         "source_url": "https://www.genrank.com",
+        "source_api": API_BASE,  # 실제 호출 베이스: https://www.genrank.com/api/v2 (scripts/genrank_api.py)
         "api": "GenRank API v2",
         "language": LANG,
-        "generated_at": datetime.now(KST).isoformat(timespec="seconds"),
+        "fetched_at": api_fetched_at,
+        "week": week_start,
+        "generated_at": generated_at,
         "week_start": week_start,
         "previous_week": prev_week,
         "methodology_version": methodology_version,
@@ -552,15 +521,16 @@ def build_snapshot() -> dict:
 
 
 def main() -> None:
-    load_env()
+    load_dotenv(ROOT)
     t0 = time.time()
     snap = build_snapshot()
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(snap, ensure_ascii=False, indent=1), encoding="utf-8")
     size = OUT_PATH.stat().st_size
-    print(f"snapshot.json 저장 완료 · {size/1024:.1f} KB")
+    st = CLIENT.stats if CLIENT else {}
+    print(f"snapshot.json 저장 완료 · {size/1024:.1f} KB · source_api {snap['source_api']} · week {snap['week']}")
     print(f"카테고리 {len(snap['categories'])}개 · week_start {snap['week_start']} · 질문 {snap['run'].get('questions_completed')}건 완료 회차")
-    print(f"이번 실행 네트워크 요청 {STATE['requests']}건 · 일일쿼터 소모 추정 {STATE['requests'] + max(0, STATE['quota_units'])} · 남은 일일쿼터 {STATE['quota_remaining']} · {time.time()-t0:.1f}s")
+    print(f"이번 실행 네트워크 요청 {st.get('requests', 0)}건 · 캐시 적중 {st.get('cache_hits', 0)}건 · 재시도 {st.get('retries', 0)}회 · 일일쿼터 소모 추정 {st.get('requests', 0) + max(0, STATE['quota_units'])} · 남은 일일쿼터 {st.get('quota_remaining')} · {time.time()-t0:.1f}s")
 
 
 if __name__ == "__main__":

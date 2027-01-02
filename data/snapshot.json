@@ -1,9 +1,12 @@
 {
  "source": "GenRank.com",
  "source_url": "https://www.genrank.com",
+ "source_api": "https://www.genrank.com/api/v2",
  "api": "GenRank API v2",
  "language": "ko",
- "generated_at": "2026-12-31T18:55:39+09:00",
+ "fetched_at": "2026-12-31T18:48:34+09:00",
+ "week": "2026-12-27",
+ "generated_at": "2027-01-02T09:41:12+09:00",
  "week_start": "2026-12-27",
  "previous_week": "2026-12-20",
  "methodology_version": "7.3",
